@@ -37,7 +37,7 @@ const TelegramAlert = {
   },
   check(sale) {
     if (!sale) return;
-    this.send({ branchId: sale.branchId, action: "تسجيل عملية بيع", details: sale.invoiceNo + " · " + sale.total,
+    return this.send({ branchId: sale.branchId, action: "تسجيل عملية بيع", details: sale.invoiceNo + " · " + sale.total,
       productIds: sale.items.map((i) => i.productId) });
   },
 };
@@ -58,7 +58,7 @@ const TelegramAlert = {
   const addProduct = Database.addProduct;
   Database.addProduct = async function (data, branchId) {
     const result = await addProduct.apply(this, arguments);
-    TelegramAlert.send({ branchId: branchId || branch(), action: "إضافة منتج",
+    await TelegramAlert.send({ branchId: branchId || branch(), action: "إضافة منتج",
       details: result.name + " · الكمية: " + Number(result.quantity || 0), productIds: [result.id] });
     return result;
   };
@@ -66,7 +66,7 @@ const TelegramAlert = {
   const updateProduct = Database.updateProduct;
   Database.updateProduct = async function (id, data) {
     const result = await updateProduct.apply(this, arguments);
-    TelegramAlert.send({ branchId: branch(), action: "تعديل منتج",
+    await TelegramAlert.send({ branchId: branch(), action: "تعديل منتج",
       details: result.name + " · الكمية: " + Number(result.quantity || 0), productIds: [id] });
     return result;
   };
@@ -75,7 +75,7 @@ const TelegramAlert = {
   Database.deleteProduct = async function (id) {
     const product = await this.getProduct(id);
     const result = await deleteProduct.apply(this, arguments);
-    TelegramAlert.send({ branchId: branch(), action: "حذف منتج",
+    await TelegramAlert.send({ branchId: branch(), action: "حذف منتج",
       details: product?.name || id });
     return result;
   };
@@ -83,7 +83,7 @@ const TelegramAlert = {
   const addPurchase = Database.addPurchase;
   Database.addPurchase = async function (productId, quantity, buyPrice, note) {
     const result = await addPurchase.apply(this, arguments);
-    TelegramAlert.send({ branchId: branch(), action: "تسجيل مشتريات",
+    await TelegramAlert.send({ branchId: branch(), action: "تسجيل مشتريات",
       details: (result.productName || productId) + " · " + Number(quantity) + " قطعة",
       productIds: [productId] });
     return result;
@@ -94,7 +94,7 @@ const TelegramAlert = {
     let purchase = null;
     try { purchase = (await this.getPurchases()).find((item) => item.id === id) || null; } catch (e) {}
     const result = await deletePurchase.apply(this, arguments);
-    TelegramAlert.send({ branchId: branch(), action: "حذف عملية شراء",
+    await TelegramAlert.send({ branchId: branch(), action: "حذف عملية شراء",
       details: (purchase?.productName || purchase?.productId || id) + " · " + Number(purchase?.quantity || 0) + " قطعة",
       productIds: purchase?.productId ? [purchase.productId] : [] });
     return result;
@@ -103,7 +103,7 @@ const TelegramAlert = {
   const deleteSale = Database.deleteSale;
   Database.deleteSale = async function (id) {
     const result = await deleteSale.apply(this, arguments);
-    TelegramAlert.send({ branchId: result.branchId || branch(), action: "حذف فاتورة وإرجاع المخزون",
+    await TelegramAlert.send({ branchId: result.branchId || branch(), action: "حذف فاتورة وإرجاع المخزون",
       details: result.invoiceNo + " · " + result.total, productIds: result.productIds || [] });
     return result;
   };
@@ -111,7 +111,7 @@ const TelegramAlert = {
   const addExpense = Database.addExpense;
   Database.addExpense = async function (data, branchId) {
     const result = await addExpense.apply(this, arguments);
-    TelegramAlert.send({ branchId: branchId || branch(), action: "تسجيل مصروف",
+    await TelegramAlert.send({ branchId: branchId || branch(), action: "تسجيل مصروف",
       details: result.name + " · " + result.amount });
     return result;
   };
@@ -121,7 +121,7 @@ const TelegramAlert = {
     let expense = null;
     try { expense = (await this.getExpenses()).find((item) => item.id === id) || null; } catch (e) {}
     const result = await deleteExpense.apply(this, arguments);
-    TelegramAlert.send({ branchId: branch(), action: "حذف مصروف",
+    await TelegramAlert.send({ branchId: branch(), action: "حذف مصروف",
       details: (expense?.name || id) + (expense?.amount ? " · " + expense.amount : "") });
     return result;
   };

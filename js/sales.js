@@ -191,7 +191,7 @@ const Sales = {
       if (this.pending?.signature !== signature) this.pending = { signature, id: Database.col("sales").doc().id };
       const savedSale = await Database.addSale(this.cart, "", this.pending.id);
       this.pending = null;
-      TelegramAlert.check(savedSale);
+      await TelegramAlert.check(savedSale);
       if (typeof StockAlerts !== "undefined") await StockAlerts.syncPushTag(await Database.getProducts());
       UI.toast(t("saleRecorded") + (savedSale.invoiceNo ? ` — ${savedSale.invoiceNo}` : ""), "success");
       this.clearCart();
