@@ -429,7 +429,9 @@ const Database = {
         updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
       }));
       tx.delete(saleRef);
-      return { restoredItems: items.length, invoiceNo: sale.invoiceNo || id, total: sale.total || 0 };
+      return { restoredItems: items.length, invoiceNo: sale.invoiceNo || id, total: sale.total || 0,
+        productIds: [...new Set(items.map((item) => String(item.productId || "")).filter(Boolean))],
+        branchId: (Auth.role === "worker" ? Auth.branchId : Branches.activeId) || null };
     });
     this.invalidateCache("sales|");
     this.invalidateCache("products|");
@@ -538,7 +540,7 @@ const Database = {
         createdAt: firebase.firestore.FieldValue.serverTimestamp(),
         date: new Date().toISOString(),
       });
-      return { id: purchRef.id, total: quantity * buyPrice, productName: pdata.name };
+      return { id: purchRef.id, total: quantity * buyPrice, productName: pdata.name, productId, quantity };
     });
     this.invalidateCache("products|");
     this.invalidateCache("stats|");
@@ -590,7 +592,8 @@ const Database = {
       }
       tx.update(productRef, updates);
       tx.delete(purchaseRef);
-      return { legacy: !Object.prototype.hasOwnProperty.call(op, "previousBuyPrice") };
+      return { legacy: !Object.prototype.hasOwnProperty.call(op, "previousBuyPrice"), productId,
+        productName: op.productName || productId, quantity };
     });
   },
 

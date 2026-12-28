@@ -1,13 +1,27 @@
-/* إشعارات Telegram */
+/* إشعارات Telegram - أحداث الفروع والمخزون */
 const TelegramAlert = {
   URL: "https://script.google.com/macros/s/AKfycbwPAUo0pLS2mDaWUFn6gMSc89c880Ttx_-AEkKYF0vKTWrg4gSVRE6jyL8aY18a-6knaA/exec",
   async send(data) {
-    if (!this.URL || !data.branchId) return;
+    if (!this.URL || !data || !data.branchId || !auth.currentUser) return false;
     try {
       const idToken = await auth.currentUser.getIdToken();
-      const who = Auth.profile?.employeeName || Auth.profile?.name || "";
-      await fetch(this.URL, { method: "POST", mode: "no-cors", keepalive: true, body: JSON.stringify({ idToken, who, ...data }) });
-    } catch (e) { console.warn("Telegram alert failed", e); }
+      const payload = {
+        idToken,
+        who: Auth.profile?.employeeName || Auth.profile?.name || "",
+        branchId: String(data.branchId),
+        action: String(data.action || "").slice(0, 80),
+        details: String(data.details || "").slice(0, 400),
+        productIds: Array.isArray(data.productIds)
+          ? [...new Set(data.productIds.map((id) => String(id || "")).filter((id) => /^[A-Za-z0-9_-]{1,150}$/.test(id)))].slice(0, 30)
+          : [],
+      };
+      // no-cors means the browser cannot inspect the Apps Script response.
+      await fetch(this.URL, { method: "POST", mode: "no-cors", keepalive: true, body: JSON.stringify(payload) });
+      return true;
+    } catch (e) {
+      console.warn("Telegram alert failed", e);
+      return false;
+    }
   },
   invoice(sale) {
     const bar = "━━━━━━━━━━━━";
@@ -24,26 +38,91 @@ const TelegramAlert = {
   check(sale) {
     if (!sale) return;
     this.send({ branchId: sale.branchId, action: "تسجيل عملية بيع", details: sale.invoiceNo + " · " + sale.total,
-      lines: this.invoice(sale), productIds: sale.items.map((i) => i.productId) });
+      productIds: sale.items.map((i) => i.productId) });
   },
 };
 (() => {
   const branch = () => (Auth.role === "worker" ? Auth.branchId : Branches.activeId);
+  const trackedActions = new Set([
+    "إضافة منتج", "تعديل منتج", "حذف منتج", "تسجيل مشتريات",
+    "حذف عملية شراء", "حذف فاتورة وإرجاع المخزون",
+  ]);
   const log = Database.logActivity;
   Database.logActivity = function (action, details) {
-    if (action !== "تسجيل عملية بيع") TelegramAlert.send({ branchId: branch(), action, details: String(details || "") });
+    if (!trackedActions.has(action) && action !== "تسجيل عملية بيع") {
+      TelegramAlert.send({ branchId: branch(), action, details: String(details || "") });
+    }
     return log.apply(this, arguments);
   };
-  const addExpense = Database.addExpense;
-  Database.addExpense = async function (data, b) {
-    const r = await addExpense.apply(this, arguments);
-    TelegramAlert.send({ branchId: b || branch(), action: "تسجيل مصروف", details: r.name + " · " + r.amount });
-    return r;
+
+  const addProduct = Database.addProduct;
+  Database.addProduct = async function (data, branchId) {
+    const result = await addProduct.apply(this, arguments);
+    TelegramAlert.send({ branchId: branchId || branch(), action: "إضافة منتج",
+      details: result.name + " · الكمية: " + Number(result.quantity || 0), productIds: [result.id] });
+    return result;
   };
+
+  const updateProduct = Database.updateProduct;
+  Database.updateProduct = async function (id, data) {
+    const result = await updateProduct.apply(this, arguments);
+    TelegramAlert.send({ branchId: branch(), action: "تعديل منتج",
+      details: result.name + " · الكمية: " + Number(result.quantity || 0), productIds: [id] });
+    return result;
+  };
+
+  const deleteProduct = Database.deleteProduct;
+  Database.deleteProduct = async function (id) {
+    const product = await this.getProduct(id);
+    const result = await deleteProduct.apply(this, arguments);
+    TelegramAlert.send({ branchId: branch(), action: "حذف منتج",
+      details: product?.name || id });
+    return result;
+  };
+
+  const addPurchase = Database.addPurchase;
+  Database.addPurchase = async function (productId, quantity, buyPrice, note) {
+    const result = await addPurchase.apply(this, arguments);
+    TelegramAlert.send({ branchId: branch(), action: "تسجيل مشتريات",
+      details: (result.productName || productId) + " · " + Number(quantity) + " قطعة",
+      productIds: [productId] });
+    return result;
+  };
+
   const deletePurchase = Database.deletePurchase;
   Database.deletePurchase = async function (id) {
-    const r = await deletePurchase.apply(this, arguments);
-    TelegramAlert.send({ branchId: branch(), action: "حذف عملية شراء", details: id });
-    return r;
+    let purchase = null;
+    try { purchase = (await this.getPurchases()).find((item) => item.id === id) || null; } catch (e) {}
+    const result = await deletePurchase.apply(this, arguments);
+    TelegramAlert.send({ branchId: branch(), action: "حذف عملية شراء",
+      details: (purchase?.productName || purchase?.productId || id) + " · " + Number(purchase?.quantity || 0) + " قطعة",
+      productIds: purchase?.productId ? [purchase.productId] : [] });
+    return result;
+  };
+
+  const deleteSale = Database.deleteSale;
+  Database.deleteSale = async function (id) {
+    const result = await deleteSale.apply(this, arguments);
+    TelegramAlert.send({ branchId: result.branchId || branch(), action: "حذف فاتورة وإرجاع المخزون",
+      details: result.invoiceNo + " · " + result.total, productIds: result.productIds || [] });
+    return result;
+  };
+
+  const addExpense = Database.addExpense;
+  Database.addExpense = async function (data, branchId) {
+    const result = await addExpense.apply(this, arguments);
+    TelegramAlert.send({ branchId: branchId || branch(), action: "تسجيل مصروف",
+      details: result.name + " · " + result.amount });
+    return result;
+  };
+
+  const deleteExpense = Database.deleteExpense;
+  Database.deleteExpense = async function (id) {
+    let expense = null;
+    try { expense = (await this.getExpenses()).find((item) => item.id === id) || null; } catch (e) {}
+    const result = await deleteExpense.apply(this, arguments);
+    TelegramAlert.send({ branchId: branch(), action: "حذف مصروف",
+      details: (expense?.name || id) + (expense?.amount ? " · " + expense.amount : "") });
+    return result;
   };
 })();
