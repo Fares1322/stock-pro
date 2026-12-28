@@ -1,0 +1,114 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function memberExists() {
+      return signedIn() && exists(/databases/$(database)/documents/employeeMemberships/$(request.auth.uid));
+    }
+    function member() {
+      return get(/databases/$(database)/documents/employeeMemberships/$(request.auth.uid)).data;
+    }
+    function isOwner(ownerUid) { return signedIn() && request.auth.uid == ownerUid; }
+    function isWorker(ownerUid, branchId) {
+      return memberExists() && member().active == true && member().role == 'worker'
+        && member().ownerUid == ownerUid && member().branchId == branchId;
+    }
+    function can(ownerUid, branchId, permission) {
+      return isOwner(ownerUid) || (isWorker(ownerUid, branchId) && member().permissions[permission] == true);
+    }
+
+    // Membership documents: only the shop owner may create/manage memberships.
+    // The worker can read only their own membership document.
+    match /employeeMemberships/{workerUid} {
+      allow read: if signedIn() && (request.auth.uid == workerUid || resource.data.ownerUid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.role == 'worker'
+        && request.resource.data.active == true
+        && request.resource.data.branchId is string
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid)/branches/$(request.resource.data.branchId));
+      allow update: if signedIn() && resource.data.ownerUid == request.auth.uid
+        || signedIn() && request.auth.uid == workerUid
+          && resource.data.active == true && resource.data.role == 'worker'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastActiveAt']);
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    match /users/{ownerUid} {
+      allow read, create, update, delete: if isOwner(ownerUid);
+
+      match /branches/{branchId} {
+        allow read: if isOwner(ownerUid) || isWorker(ownerUid, branchId);
+        allow create, update, delete: if isOwner(ownerUid);
+
+        match /products/{docId} {
+          allow read: if can(ownerUid, branchId, 'viewProducts') || can(ownerUid, branchId, 'createProducts') || can(ownerUid, branchId, 'editProducts') || can(ownerUid, branchId, 'createSales') || can(ownerUid, branchId, 'managePurchases') || can(ownerUid, branchId, 'viewReports');
+          // Product creation/deletion and edits are split by permission. Financial
+          // fields are still stored in the same product document; see README warning.
+          allow create: if (can(ownerUid, branchId, 'createProducts') || can(ownerUid, branchId, 'manageProducts'))
+            && !('buyPrice' in request.resource.data);
+          allow delete: if can(ownerUid, branchId, 'deleteProducts') || can(ownerUid, branchId, 'manageProducts');
+          allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyPrice']) && (
+            ((can(ownerUid, branchId, 'editProducts') || can(ownerUid, branchId, 'manageProducts'))
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sku', 'barcode', 'category', 'sellPrice', 'description', 'image', 'minStock', 'updatedAt']))
+            || ((can(ownerUid, branchId, 'editProducts') || can(ownerUid, branchId, 'manageProducts')) && can(ownerUid, branchId, 'editPurchasePrice')
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sku', 'barcode', 'category', 'sellPrice', 'description', 'image', 'minStock', 'buyPrice', 'updatedAt']))
+            || (can(ownerUid, branchId, 'editPurchasePrice')
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['buyPrice', 'updatedAt']))
+            || (can(ownerUid, branchId, 'adjustStock')
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'updatedAt']))
+            || (can(ownerUid, branchId, 'createSales')
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'updatedAt']))
+            || (can(ownerUid, branchId, 'managePurchases')
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'buyPrice', 'lastPurchaseId', 'updatedAt'])
+              && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyPrice'])
+                || can(ownerUid, branchId, 'inputPurchaseCost'))));
+        }
+                match /productCosts/{docId} {
+          allow read: if can(ownerUid, branchId, 'viewPurchasePrice') || can(ownerUid, branchId, 'viewInventoryCost') || can(ownerUid, branchId, 'viewFinancialReports');
+          allow write: if can(ownerUid, branchId, 'setPurchasePrice') || can(ownerUid, branchId, 'editPurchasePrice');
+        }
+        match /saleCosts/{docId} {
+          allow read: if can(ownerUid, branchId, 'viewPurchasePrice') || can(ownerUid, branchId, 'viewInventoryCost') || can(ownerUid, branchId, 'viewFinancialReports');
+        }
+        match /purchaseCosts/{docId} {
+          allow read: if can(ownerUid, branchId, 'viewPurchasePrice') || can(ownerUid, branchId, 'viewInventoryCost') || can(ownerUid, branchId, 'viewFinancialReports');
+          allow create: if can(ownerUid, branchId, 'managePurchases') && can(ownerUid, branchId, 'inputPurchaseCost');
+        }
+        match /sales/{docId} {
+          allow read: if can(ownerUid, branchId, 'viewSales') || can(ownerUid, branchId, 'createSales') || can(ownerUid, branchId, 'manageSales') || can(ownerUid, branchId, 'viewInvoices') || can(ownerUid, branchId, 'viewReports');
+          allow create: if can(ownerUid, branchId, 'createSales') && !request.resource.data.keys().hasAny(['cost', 'profit']);
+          allow update, delete: if can(ownerUid, branchId, 'manageSales');
+        }
+        match /purchases/{docId} {
+          allow read: if can(ownerUid, branchId, 'viewPurchases') || can(ownerUid, branchId, 'managePurchases') || can(ownerUid, branchId, 'viewReports');
+          allow create: if can(ownerUid, branchId, 'managePurchases') && !request.resource.data.keys().hasAny(['buyPrice', 'total']);
+          allow update, delete: if isOwner(ownerUid);
+        }
+        match /expenses/{docId} {
+          allow read: if can(ownerUid, branchId, 'viewExpenses') || can(ownerUid, branchId, 'manageExpenses') || can(ownerUid, branchId, 'viewReports');
+          allow create, update, delete: if can(ownerUid, branchId, 'manageExpenses');
+        }
+        match /activityLogs/{docId} {
+          allow read: if isOwner(ownerUid);
+          allow create: if isOwner(ownerUid) || (isWorker(ownerUid, branchId)
+            && request.resource.data.workerUid == request.auth.uid
+            && request.resource.data.branchId == branchId
+            && request.resource.data.actorRole == 'worker');
+          allow update, delete: if isOwner(ownerUid);
+        }
+        // Other branch collections (invoice/archive/stock logs) are owner-only by default.
+        match /{otherCollection}/{docId} {
+          allow read, write: if isOwner(ownerUid);
+        }
+      }
+
+      // Legacy owner data remains private to the owner.
+      match /{legacyCollection}/{docId} {
+        allow read, write: if isOwner(ownerUid);
+      }
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}
