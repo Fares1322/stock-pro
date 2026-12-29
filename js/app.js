@@ -354,6 +354,10 @@ const LoginPage = {
     toggle.textContent = isReg ? t("hasAccount") : "إنشاء حساب مدير جديد";
     document.getElementById("auth-store").required = isReg;
     document.getElementById("auth-confirm").required = isReg;
+    const privacyWrap = document.getElementById("privacy-consent-wrap");
+    const privacyConsent = document.getElementById("privacy-consent");
+    if (privacyWrap) privacyWrap.style.display = isReg ? "block" : "none";
+    if (privacyConsent) privacyConsent.required = isReg;
     document.getElementById("auth-password").setAttribute("autocomplete", isReg ? "new-password" : "current-password");
   },
 
@@ -393,6 +397,9 @@ const LoginPage = {
     btn.disabled = true;
     try {
       if (this.mode === "register") {
+        if (!document.getElementById("privacy-consent")?.checked) {
+          throw new Error("يجب الموافقة على سياسة الخصوصية قبل إنشاء الحساب.");
+        }
         const storeName = document.getElementById("auth-store").value.trim();
         const confirm = document.getElementById("auth-confirm").value;
         if (password !== confirm) throw new Error(t("passwordMismatch"));
