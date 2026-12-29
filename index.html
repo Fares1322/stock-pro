@@ -346,13 +346,20 @@
 
         <!-- Settings -->
         <section class="page" id="settings-page">
-<button class="btn btn-outline" onclick="Costs.migrate().catch(e => UI.toast(Auth.mapError(e), 'error'))">حماية أسعار الشراء القديمة</button>
+<div id="manager-only-settings"><button class="btn btn-outline" onclick="Costs.migrate().catch(e => UI.toast(Auth.mapError(e), 'error'))">حماية أسعار الشراء القديمة</button></div>
           <div class="card">
             <h3 data-i18n="storeSettings">إعدادات المحل</h3>
             <form onsubmit="App.saveSettings(event)">
-              <div class="form-group">
+              <div class="form-group" id="setting-store-name-wrap">
                 <label data-i18n="storeName">اسم المحل</label>
                 <input type="text" id="setting-store-name" />
+              </div>
+              <div class="card" id="worker-account-settings" style="display:none;margin-bottom:1rem">
+                <h3>حساب العامل</h3>
+                <p>الاسم: <strong id="worker-settings-name">—</strong></p>
+                <p>البريد الإلكتروني: <strong id="worker-settings-email">—</strong></p>
+                <p>معرّف الفرع: <strong id="worker-settings-branch">—</strong></p>
+                <p class="muted">لإدارة بيانات الحساب أو تغيير الفرع، تواصل مع مدير المتجر.</p>
               </div>
               <div class="form-group">
                 <label data-i18n="language">اللغة</label>
