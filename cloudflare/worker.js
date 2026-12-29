@@ -213,6 +213,7 @@ async function linkAccount(input, env) {
   return reply(env, input.chatId, "✅ تم ربط حسابك في Stock Pro بنجاح.\\nاكتب /account للتأكد.\\nأوامر بيانات المتجر ستُفعّل بعد اختبارات الصلاحيات.");
 }
 async function unlinkAccount(input, env) {
+  if (input.chatType !== "private") return reply(env, input.chatId, "نفّذ هذا الأمر في محادثة خاصة مع البوت.");
   const doc = await getDoc(env, "telegramUsers/" + input.telegramId);
   if (!doc) return reply(env, input.chatId, "لا يوجد حساب Stock Pro مرتبط بهذا الحساب.");
   const uid = str(doc, "uid");
@@ -225,6 +226,7 @@ async function unlinkAccount(input, env) {
   return reply(env, input.chatId, "تم إلغاء ربط حساب Telegram بحساب Stock Pro.");
 }
 async function account(input, env) {
+  if (input.chatType !== "private") return reply(env, input.chatId, "اعرض حالة الربط في محادثة خاصة مع البوت.");
   const doc = await getDoc(env, "telegramUsers/" + input.telegramId);
   if (!doc) return reply(env, input.chatId, "هذا الحساب غير مرتبط. افتح Stock Pro ← الإعدادات ← ربط Telegram لإنشاء رمز.");
   try {
