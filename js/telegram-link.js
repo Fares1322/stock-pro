@@ -77,7 +77,8 @@ const TelegramLink = {
     } catch (error) {
       this.setStatus(error.message, true);
     } finally {
-      if (button) button.disabled = false;
+      const statusText = document.getElementById("telegram-link-status")?.textContent || "";
+      if (button && !statusText.includes("مرتبط بالفعل")) button.disabled = false;
     }
   },
 
