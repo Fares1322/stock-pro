@@ -45,11 +45,15 @@
           <label data-i18n="confirmPassword">تأكيد كلمة المرور</label>
           <input type="password" id="auth-confirm" minlength="6" autocomplete="new-password" />
         </div>
+        <div id="privacy-consent-wrap" class="privacy-consent" style="display:none">
+          <label><input type="checkbox" id="privacy-consent" /> <span>أوافق على <a href="privacy.html" target="_blank" rel="noopener">سياسة الخصوصية</a> الخاصة بـ Stock Pro.</span></label>
+        </div>
         <button type="submit" id="auth-submit" class="btn btn-primary btn-block" data-i18n="login">تسجيل الدخول</button>
       </form>
       <div class="auth-toggle" id="auth-toggle-wrap">
         <a href="#" id="toggle-auth-mode" data-i18n="noAccount">إنشاء حساب مدير جديد</a>
       </div>
+      <div class="auth-privacy-link"><a href="privacy.html">سياسة الخصوصية</a></div>
       <div class="auth-lang">
         <button type="button" onclick="setLanguage('ar'); applyTranslations(); LoginPage.updateMode();">العربية</button>
         <button type="button" onclick="setLanguage('fr'); applyTranslations(); LoginPage.updateMode();">FR</button>
