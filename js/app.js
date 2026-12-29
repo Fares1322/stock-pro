@@ -165,7 +165,7 @@ const App = {
     if (Auth.role === "worker") {
       document.querySelectorAll("button[data-page]").forEach(btn => {
         const page = btn.getAttribute("data-page");
-        const allowed = ({ products: Auth.permissions.viewProducts || Auth.permissions.createProducts || Auth.permissions.editProducts || Auth.permissions.deleteProducts || Auth.permissions.adjustStock || Auth.permissions.manageProducts, sales: Auth.permissions.viewSales || Auth.permissions.createSales || Auth.permissions.manageSales, purchases: Auth.permissions.viewPurchases || Auth.permissions.managePurchases, expenses: Auth.permissions.viewExpenses || Auth.permissions.manageExpenses, reports: Auth.permissions.viewReports || Auth.permissions.viewFinancialReports, branches: false, settings: false, "manager-sales-reports": false, dashboard: false, alerts: Auth.permissions.viewProducts || Auth.permissions.manageProducts, archive: Auth.permissions.viewInvoices || Auth.permissions.viewSales || Auth.permissions.manageSales })[page] === true;
+        const allowed = ({ products: Auth.permissions.viewProducts || Auth.permissions.createProducts || Auth.permissions.editProducts || Auth.permissions.deleteProducts || Auth.permissions.adjustStock || Auth.permissions.manageProducts, sales: Auth.permissions.viewSales || Auth.permissions.createSales || Auth.permissions.manageSales, purchases: Auth.permissions.viewPurchases || Auth.permissions.managePurchases, expenses: Auth.permissions.viewExpenses || Auth.permissions.manageExpenses, reports: Auth.permissions.viewReports || Auth.permissions.viewFinancialReports, branches: false, settings: true, "manager-sales-reports": false, dashboard: false, alerts: Auth.permissions.viewProducts || Auth.permissions.manageProducts, archive: Auth.permissions.viewInvoices || Auth.permissions.viewSales || Auth.permissions.manageSales })[page] === true;
         btn.style.display = allowed ? "" : "none";
       });
       document.querySelectorAll(".manager-return-btn,.branch-switch-wrap").forEach(el => el.style.display = "none");
@@ -218,7 +218,7 @@ const App = {
 
   async showPage(name) {
     if (Auth.role === "worker") {
-      const allowed = ({ products: Auth.permissions.viewProducts || Auth.permissions.createProducts || Auth.permissions.editProducts || Auth.permissions.deleteProducts || Auth.permissions.adjustStock || Auth.permissions.manageProducts, sales: Auth.permissions.viewSales || Auth.permissions.createSales || Auth.permissions.manageSales, purchases: Auth.permissions.viewPurchases || Auth.permissions.managePurchases, expenses: Auth.permissions.viewExpenses || Auth.permissions.manageExpenses, reports: Auth.permissions.viewReports || Auth.permissions.viewFinancialReports, branches: false, settings: false, "manager-sales-reports": false, dashboard: false, alerts: Auth.permissions.viewProducts || Auth.permissions.manageProducts, archive: Auth.permissions.viewInvoices || Auth.permissions.viewSales || Auth.permissions.manageSales })[name];
+      const allowed = ({ products: Auth.permissions.viewProducts || Auth.permissions.createProducts || Auth.permissions.editProducts || Auth.permissions.deleteProducts || Auth.permissions.adjustStock || Auth.permissions.manageProducts, sales: Auth.permissions.viewSales || Auth.permissions.createSales || Auth.permissions.manageSales, purchases: Auth.permissions.viewPurchases || Auth.permissions.managePurchases, expenses: Auth.permissions.viewExpenses || Auth.permissions.manageExpenses, reports: Auth.permissions.viewReports || Auth.permissions.viewFinancialReports, branches: false, settings: true, "manager-sales-reports": false, dashboard: false, alerts: Auth.permissions.viewProducts || Auth.permissions.manageProducts, archive: Auth.permissions.viewInvoices || Auth.permissions.viewSales || Auth.permissions.manageSales })[name];
       if (!allowed) { UI.toast("ليس لديك صلاحية لفتح هذه الصفحة", "error"); return; }
     } else {
       const managerPages = ["dashboard", "branches", "branch-create", "settings", "manager-sales-reports", "manager-archive"];
@@ -277,9 +277,25 @@ const App = {
     const lang = document.getElementById("setting-lang");
     const theme = document.getElementById("setting-theme");
     const store = document.getElementById("setting-store-name");
+    const storeGroup = document.getElementById("setting-store-name-wrap");
+    const workerInfo = document.getElementById("worker-account-settings");
+    const managerOnly = document.getElementById("manager-only-settings");
+    const isWorker = Auth.role === "worker";
     if (lang) lang.value = currentLang;
     if (theme) theme.value = document.documentElement.getAttribute("data-theme") || "light";
     if (store) store.value = (Auth.profile && Auth.profile.storeName) || "";
+    if (storeGroup) storeGroup.style.display = isWorker ? "none" : "";
+    if (store) store.required = !isWorker;
+    if (workerInfo) {
+      workerInfo.style.display = isWorker ? "" : "none";
+      const name = document.getElementById("worker-settings-name");
+      const email = document.getElementById("worker-settings-email");
+      const branch = document.getElementById("worker-settings-branch");
+      if (name) name.textContent = (Auth.profile && Auth.profile.employeeName) || Auth.currentUser?.email || "—";
+      if (email) email.textContent = Auth.currentUser?.email || "—";
+      if (branch) branch.textContent = Auth.branchId || "—";
+    }
+    if (managerOnly) managerOnly.style.display = isWorker ? "none" : "";
     if (typeof TelegramLink !== "undefined") TelegramLink.load();
   },
 
@@ -294,9 +310,14 @@ const App = {
     localStorage.setItem("stockpro_theme", theme);
 
     try {
-      await Auth.updateProfile({ storeName, settings: { language: lang, theme } });
-      const nameEl = document.getElementById("user-store-name");
-      if (nameEl) nameEl.textContent = storeName || Auth.currentUser.email;
+      if (Auth.role === "manager") {
+        await Auth.updateProfile({ storeName, settings: { language: lang, theme } });
+        const nameEl = document.getElementById("user-store-name");
+        if (nameEl) nameEl.textContent = storeName || Auth.currentUser.email;
+      } else {
+        // Worker preferences are local; never write to the owner profile.
+        localStorage.setItem("stockpro_language", lang);
+      }
       UI.toast(t("saved"), "success");
       applyTranslations();
     } catch (err) {
