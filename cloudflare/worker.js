@@ -345,7 +345,6 @@ async function handleUpdate(update, env) {
   if (input.command === "start") return reply(env, input.chatId,
     "👋 مرحباً بك في Stock Pro | المساعد الذكي!\\n\\nلربط حسابك: افتح إعدادات Stock Pro وأنشئ رمز ربط مؤقتاً، ثم أرسل /link CODE هنا.\\nاكتب /help لعرض الأوامر.");
   if (input.command === "help") return reply(env, input.chatId, "🤖 أوامر Stock Pro:\\n/start — بدء الاستخدام\\n/help — المساعدة\\n/link CODE — ربط الحساب\\n/unlink — إلغاء الربط\\n/account — حالة الربط\\n/branches — فروع المتجر (للمدير)\\n/products — قائمة المنتجات المسموح بها\\n/stock — حالة الكميات والمخزون\\n\\nالمبيعات والفواتير والتقارير المالية لم تُفعّل بعد.");
-    "🤖 أوامر Stock Pro:\\n/start — بدء الاستخدام\\n/help — المساعدة\\n/link CODE — ربط الحساب\\n/unlink — إلغاء الربط\\n/account — حالة الربط\\n\\nأوامر المنتجات والمخزون والمبيعات والتقارير ستُفعّل بعد اختبارات الصلاحيات.");
   if (input.command === "link") return linkAccount(input, env);
   if (input.command === "unlink") return unlinkAccount(input, env);
   if (input.command === "account") return account(input, env);
