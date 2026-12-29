@@ -1,146 +1,295 @@
 /**
- * Stock Pro Telegram Bot — Phase 1 webhook foundation
- * Deploy as a separate Cloudflare Worker named stock-pro-telegram.
- * Required Worker secrets:
- *   BOT_TOKEN
- *   TELEGRAM_WEBHOOK_SECRET
+ * Stock Pro Telegram — secure one-time account linking.
+ * Cloudflare secrets: BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, FIREBASE_SERVICE_ACCOUNT.
  */
-const MAX_TEXT = 3500;
-const COMMANDS = [
-  ["start", "بدء استخدام البوت"],
-  ["help", "المساعدة والأوامر"],
-  ["link", "ربط حساب Stock Pro"],
-  ["unlink", "إلغاء ربط الحساب"],
-  ["account", "معلومات الحساب"],
-  ["branches", "عرض الفروع"],
-  ["products", "عرض المنتجات"],
-  ["stock", "حالة المخزون"],
-  ["sales", "إحصائيات المبيعات"],
-  ["invoices", "آخر الفواتير"],
-  ["reports", "التقارير"],
-  ["alerts", "التنبيهات"],
-  ["settings", "الإعدادات"]
-];
+const PROJECT_ID = "smart-shop-manager-91f19";
+const FIREBASE_API_KEY = "AIzaSyBbz62UoHjbHUXhUHE0BhfU80zgmvtjjRY";
+const ORIGINS = new Set(["https://stock-pro-95g.pages.dev", "https://fares1322.github.io"]);
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const CODE_TTL = 5 * 60 * 1000;
+let oauthToken = "";
+let oauthUntil = 0;
 
-function json(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8" }
+function response(data, status = 200, origin = "") {
+  const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+  if (ORIGINS.has(origin)) Object.assign(headers, {
+    "access-control-allow-origin": origin,
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-headers": "Authorization, Content-Type",
+    "access-control-max-age": "600",
+    "vary": "Origin"
   });
+  return new Response(JSON.stringify(data), { status, headers });
 }
+function b64url(value) {
+  const bytes = value instanceof Uint8Array ? value : new TextEncoder().encode(String(value));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+function pemBytes(pem) {
+  const raw = atob(String(pem).replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, ""));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+async function hash(value) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+}
+function newCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return Array.from(bytes, b => CODE_CHARS[b % CODE_CHARS.length]).join("");
+}
+function str(doc, key) {
+  return doc?.fields?.[key]?.stringValue || "";
+}
+function time(doc, key) {
+  return Date.parse(doc?.fields?.[key]?.timestampValue || "") || 0;
+}
+function fields(values) {
+  const out = {};
+  for (const [key, value] of Object.entries(values)) {
+    out[key] = value instanceof Date ? { timestampValue: value.toISOString() } : { stringValue: String(value ?? "") };
+  }
+  return out;
+}
+const docName = path => "projects/" + PROJECT_ID + "/databases/(default)/documents/" + path;
 
-async function telegram(env, method, payload) {
-  if (!env.BOT_TOKEN) throw new Error("BOT_TOKEN secret is missing");
-  const response = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/" + method, {
+async function accessToken(env) {
+  if (oauthToken && Date.now() < oauthUntil) return oauthToken;
+  if (!env.FIREBASE_SERVICE_ACCOUNT) throw new Error("service_account_missing");
+  let sa;
+  try { sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT); } catch { throw new Error("service_account_invalid"); }
+  if (!sa.client_email || !sa.private_key || !sa.token_uri) throw new Error("service_account_invalid");
+  const now = Math.floor(Date.now() / 1000);
+  const unsigned = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" })) + "." +
+    b64url(JSON.stringify({
+      iss: sa.client_email,
+      scope: "https://www.googleapis.com/auth/datastore",
+      aud: sa.token_uri,
+      iat: now,
+      exp: now + 3600
+    }));
+  const key = await crypto.subtle.importKey("pkcs8", pemBytes(sa.private_key),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned));
+  const tokenResponse = await fetch(sa.token_uri, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: unsigned + "." + b64url(new Uint8Array(signature))
+    })
+  });
+  const tokenData = await tokenResponse.json().catch(() => ({}));
+  if (!tokenResponse.ok || !tokenData.access_token) throw new Error("google_oauth_failed");
+  oauthToken = tokenData.access_token;
+  oauthUntil = Date.now() + Math.max(60, Number(tokenData.expires_in || 3600) - 120) * 1000;
+  return oauthToken;
+}
+async function getDoc(env, path) {
+  const token = await accessToken(env);
+  const r = await fetch("https://firestore.googleapis.com/v1/" + docName(path), {
+    headers: { authorization: "Bearer " + token }
+  });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error("firestore_read_failed_" + r.status);
+  return r.json();
+}
+async function commit(env, writes) {
+  const token = await accessToken(env);
+  const r = await fetch("https://firestore.googleapis.com/v1/projects/" + PROJECT_ID +
+    "/databases/(default)/documents:commit", {
+      method: "POST",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({ writes })
+    });
+  if (!r.ok) throw new Error("firestore_commit_failed_" + r.status);
+  return r.json();
+}
+async function verifyIdToken(token) {
+  const r = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + FIREBASE_API_KEY, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(payload)
+    body: JSON.stringify({ idToken: token })
   });
-  const result = await response.json();
-  if (!response.ok || !result.ok) throw new Error("Telegram API request failed");
-  return result;
+  const data = await r.json().catch(() => ({}));
+  const user = data.users?.[0];
+  if (!r.ok || !user?.localId || user.disabled) throw new Error("unauthorized");
+  return user.localId;
 }
-
-async function reply(env, chatId, text) {
-  return telegram(env, "sendMessage", {
-    chat_id: chatId,
-    text: String(text).slice(0, MAX_TEXT),
-    disable_web_page_preview: true
-  });
+async function requestUid(request) {
+  const match = (request.headers.get("authorization") || "").match(/^Bearer\s+(.+)$/i);
+  if (!match) throw new Error("unauthorized");
+  return verifyIdToken(match[1]);
 }
-
-function commandText(update) {
-  const message = update.message || update.edited_message;
-  if (!message || !message.chat || !message.text) return null;
-  const text = message.text.trim();
-  if (!text.startsWith("/")) return null;
-  return { chatId: message.chat.id, command: text.split(/\s+/)[0].split("@")[0].slice(1).toLowerCase() };
-}
-
-function helpText() {
-  return [
-    "🤖 أوامر Stock Pro:",
-    "/start — بدء الاستخدام",
-    "/help — المساعدة",
-    "/link — ربط حساب Stock Pro",
-    "/unlink — إلغاء الربط",
-    "/account — معلومات الحساب",
-    "/branches — الفروع",
-    "/products — المنتجات",
-    "/stock — المخزون",
-    "/sales — المبيعات",
-    "/invoices — آخر الفواتير",
-    "/reports — التقارير",
-    "/alerts — التنبيهات",
-    "/settings — الإعدادات",
-    "",
-    "🔐 لا ترسل كلمة المرور أو رموز التحقق في المحادثة."
-  ].join("\n");
-}
-
-async function handleUpdate(update, env) {
-  const input = commandText(update);
-  if (!input) return;
-  const { chatId, command } = input;
-  if (command === "start") {
-    return reply(env, chatId, [
-      "👋 مرحباً بك في Stock Pro | المساعد الذكي!",
-      "",
-      "مساعدك لمتابعة المخزون والفروع والمبيعات والتقارير.",
-      "",
-      "📦 المنتجات والمخزون",
-      "🏬 الفروع والعمال",
-      "📊 المبيعات والفواتير",
-      "🔔 التنبيهات والتقارير",
-      "",
-      "🔐 ربط الحساب والوظائف المتصلة ببيانات متجرك ستُفعّل بعد إكمال إعداد الربط الآمن.",
-      "اكتب /help لعرض الأوامر."
-    ].join("\n"));
+async function identity(env, uid) {
+  const member = await getDoc(env, "employeeMemberships/" + uid);
+  if (member) {
+    const active = member.fields?.active?.booleanValue === true;
+    const role = str(member, "role");
+    const ownerUid = str(member, "ownerUid");
+    const branchId = str(member, "branchId");
+    if (!active || role !== "worker" || !ownerUid || !branchId) throw new Error("account_inactive");
+    return { uid, role, ownerUid, branchId };
   }
-  if (command === "help") return reply(env, chatId, helpText());
-
-  const pending = {
-    link: "ميزة ربط الحساب لم تُفعّل بعد. لا ترسل كلمة المرور أو رمز Firebase هنا. سنفعّل الربط برمز مؤقت من داخل حساب Stock Pro.",
-    unlink: "لا يوجد إجراء إلغاء ربط متاح حالياً؛ ميزة الربط لم تُفعّل بعد.",
-    account: "ميزة عرض الحساب المرتبط ستتوفر بعد تنفيذ الربط الآمن.",
-    branches: "اعرض الفروع بعد ربط حساب Stock Pro وتفعيل التحقق من الصلاحيات.",
-    products: "استعلام المنتجات سيتوفر بعد ربط الحساب والتحقق من صلاحيات الفرع.",
-    stock: "استعلام المخزون سيتوفر بعد ربط الحساب والتحقق من صلاحيات الفرع.",
-    sales: "إحصائيات المبيعات ستتوفر بعد ربط الحساب والتحقق من الصلاحيات.",
-    invoices: "عرض الفواتير سيتوفر بعد ربط الحساب والتحقق من الصلاحيات.",
-    reports: "التقارير ستتوفر بعد ربط الحساب والتحقق من الصلاحيات.",
-    alerts: "إعداد التنبيهات سيتوفر بعد إكمال ربط الحساب.",
-    settings: "إعدادات البوت ستتوفر بعد ربط الحساب."
-  };
-  return reply(env, chatId, pending[command] || "الأمر غير معروف. اكتب /help لعرض الأوامر المتاحة.");
+  if (!(await getDoc(env, "users/" + uid))) throw new Error("account_not_found");
+  return { uid, role: "manager", ownerUid: uid, branchId: "" };
+}
+async function linkStatus(env, uid) {
+  const doc = await getDoc(env, "userTelegramLinks/" + uid);
+  return doc ? str(doc, "telegramId") : "";
+}
+async function createCode(request, env) {
+  const uid = await requestUid(request);
+  const who = await identity(env, uid);
+  if (await linkStatus(env, uid)) return response({ ok: true, linked: true }, 200, request.headers.get("origin"));
+  const code = newCode();
+  const digest = await hash(code);
+  const expiresAt = new Date(Date.now() + CODE_TTL);
+  await commit(env, [{
+    update: {
+      name: docName("telegramLinkCodes/" + digest),
+      fields: fields({ uid, role: who.role, ownerUid: who.ownerUid, branchId: who.branchId, expiresAt, createdAt: new Date() })
+    },
+    currentDocument: { exists: false }
+  }]);
+  return response({ ok: true, linked: false, code, expiresAt: expiresAt.toISOString() }, 200, request.headers.get("origin"));
+}
+async function status(request, env) {
+  const uid = await requestUid(request);
+  const who = await identity(env, uid);
+  const telegramId = await linkStatus(env, uid);
+  return response({ ok: true, linked: !!telegramId, role: who.role }, 200, request.headers.get("origin"));
+}
+async function sendTelegram(env, method, payload) {
+  if (!env.BOT_TOKEN) throw new Error("bot_token_missing");
+  const r = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/" + method, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload)
+  });
+  const data = await r.json();
+  if (!r.ok || !data.ok) throw new Error("telegram_api_failed");
+}
+const reply = (env, chatId, text) => sendTelegram(env, "sendMessage", {
+  chat_id: chatId, text: String(text).slice(0, 3500), disable_web_page_preview: true
+});
+function parseUpdate(update) {
+  const m = update.message || update.edited_message;
+  if (!m?.chat || !m?.from || !m?.text) return null;
+  const parts = m.text.trim().split(/\s+/);
+  if (!parts[0].startsWith("/")) return null;
+  return { chatId: m.chat.id, telegramId: String(m.from.id), chatType: m.chat.type,
+    command: parts[0].split("@")[0].slice(1).toLowerCase(), argument: (parts[1] || "").toUpperCase() };
+}
+async function linkAccount(input, env) {
+  if (input.chatType !== "private") return reply(env, input.chatId, "لأمان حسابك، نفّذ الربط في محادثة خاصة مع البوت.");
+  if (!/^[A-HJ-NP-Z2-9]{8}$/.test(input.argument))
+    return reply(env, input.chatId, "أنشئ رمزاً من إعدادات Stock Pro ثم أرسل:\\n/link CODE");
+  const digest = await hash(input.argument);
+  const codeDoc = await getDoc(env, "telegramLinkCodes/" + digest);
+  if (!codeDoc) return reply(env, input.chatId, "الرمز غير صحيح أو سبق استخدامه. أنشئ رمزاً جديداً من التطبيق.");
+  if (!time(codeDoc, "expiresAt") || time(codeDoc, "expiresAt") < Date.now())
+    return reply(env, input.chatId, "انتهت صلاحية الرمز. أنشئ رمزاً جديداً من إعدادات Stock Pro.");
+  const uid = str(codeDoc, "uid");
+  const who = await identity(env, uid);
+  if (who.role !== str(codeDoc, "role") || who.ownerUid !== str(codeDoc, "ownerUid") || who.branchId !== str(codeDoc, "branchId"))
+    return reply(env, input.chatId, "تغيّرت بيانات الحساب أو صلاحياته. أنشئ رمزاً جديداً.");
+  if (await getDoc(env, "telegramUsers/" + input.telegramId))
+    return reply(env, input.chatId, "حساب Telegram مرتبط مسبقاً بحساب Stock Pro آخر. استخدم /unlink أولاً.");
+  if (await getDoc(env, "userTelegramLinks/" + uid))
+    return reply(env, input.chatId, "حساب Stock Pro مرتبط مسبقاً بحساب Telegram آخر.");
+  try {
+    const linkedAt = new Date();
+    await commit(env, [
+      { delete: docName("telegramLinkCodes/" + digest), currentDocument: { updateTime: codeDoc.updateTime } },
+      { update: { name: docName("telegramUsers/" + input.telegramId), fields: fields({ uid, linkedAt }) },
+        currentDocument: { exists: false } },
+      { update: { name: docName("userTelegramLinks/" + uid), fields: fields({ telegramId: input.telegramId, linkedAt }) },
+        currentDocument: { exists: false } }
+    ]);
+  } catch (e) {
+    console.warn("Link transaction rejected:", e.message);
+    return reply(env, input.chatId, "تعذّر إتمام الربط. قد يكون الرمز استُخدم أو رُبط أحد الحسابين مسبقاً. افحص حالة الربط في التطبيق وأنشئ رمزاً جديداً عند الحاجة.");
+  }
+  return reply(env, input.chatId, "✅ تم ربط حسابك في Stock Pro بنجاح.\\nاكتب /account للتأكد.\\nأوامر بيانات المتجر ستُفعّل بعد اختبارات الصلاحيات.");
+}
+async function unlinkAccount(input, env) {
+  if (input.chatType !== "private") return reply(env, input.chatId, "نفّذ هذا الأمر في محادثة خاصة مع البوت.");
+  const doc = await getDoc(env, "telegramUsers/" + input.telegramId);
+  if (!doc) return reply(env, input.chatId, "لا يوجد حساب Stock Pro مرتبط بهذا الحساب.");
+  const uid = str(doc, "uid");
+  const reverse = uid ? await getDoc(env, "userTelegramLinks/" + uid) : null;
+  const writes = [];
+  if (doc.updateTime) writes.push({ delete: docName("telegramUsers/" + input.telegramId), currentDocument: { updateTime: doc.updateTime } });
+  if (reverse && str(reverse, "telegramId") === input.telegramId && reverse.updateTime)
+    writes.push({ delete: docName("userTelegramLinks/" + uid), currentDocument: { updateTime: reverse.updateTime } });
+  if (writes.length) await commit(env, writes);
+  return reply(env, input.chatId, "تم إلغاء ربط حساب Telegram بحساب Stock Pro.");
+}
+async function account(input, env) {
+  if (input.chatType !== "private") return reply(env, input.chatId, "اعرض حالة الربط في محادثة خاصة مع البوت.");
+  const doc = await getDoc(env, "telegramUsers/" + input.telegramId);
+  if (!doc) return reply(env, input.chatId, "هذا الحساب غير مرتبط. افتح Stock Pro ← الإعدادات ← ربط Telegram لإنشاء رمز.");
+  try {
+    const who = await identity(env, str(doc, "uid"));
+    return reply(env, input.chatId, "✅ الحساب مرتبط بنجاح.\\nنوع الحساب: " + (who.role === "manager" ? "مدير" : "عامل") + ".");
+  } catch {
+    return reply(env, input.chatId, "الربط موجود لكن حساب Stock Pro غير نشط أو لم يعد متاحاً. استخدم /unlink عند الحاجة.");
+  }
+}
+async function handleUpdate(update, env) {
+  const input = parseUpdate(update);
+  if (!input) return;
+  if (input.command === "start") return reply(env, input.chatId,
+    "👋 مرحباً بك في Stock Pro | المساعد الذكي!\\n\\nلربط حسابك: افتح إعدادات Stock Pro وأنشئ رمز ربط مؤقتاً، ثم أرسل /link CODE هنا.\\nاكتب /help لعرض الأوامر.");
+  if (input.command === "help") return reply(env, input.chatId,
+    "🤖 أوامر Stock Pro:\\n/start — بدء الاستخدام\\n/help — المساعدة\\n/link CODE — ربط الحساب\\n/unlink — إلغاء الربط\\n/account — حالة الربط\\n\\nأوامر المنتجات والمخزون والمبيعات والتقارير ستُفعّل بعد اختبارات الصلاحيات.");
+  if (input.command === "link") return linkAccount(input, env);
+  if (input.command === "unlink") return unlinkAccount(input, env);
+  if (input.command === "account") return account(input, env);
+  const later = "هذا الأمر لم يُفعّل بعد. سيتم تفعيله بعد استكمال اختبارات صلاحيات المدير والعامل.";
+  if (["branches", "products", "stock", "sales", "invoices", "reports", "alerts", "settings"].includes(input.command))
+    return reply(env, input.chatId, later);
+  return reply(env, input.chatId, "الأمر غير معروف. اكتب /help.");
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (request.method === "GET" && url.pathname === "/health") {
-      return json({ ok: true, service: "stock-pro-telegram", phase: 1 });
+    const origin = request.headers.get("origin") || "";
+    if (url.pathname.startsWith("/api/telegram/")) {
+      if (origin && !ORIGINS.has(origin)) return response({ ok: false, error: "origin_not_allowed" }, 403);
+      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: {
+        ...(ORIGINS.has(origin) ? {
+          "access-control-allow-origin": origin,
+          "access-control-allow-methods": "GET, POST, OPTIONS",
+          "access-control-allow-headers": "Authorization, Content-Type",
+          "access-control-max-age": "600", "vary": "Origin"
+        } : {})
+      }});
+      try {
+        if (url.pathname === "/api/telegram/link-code" && request.method === "POST") return await createCode(request, env);
+        if (url.pathname === "/api/telegram/status" && request.method === "GET") return await status(request, env);
+        return response({ ok: false, error: "not_found" }, 404, origin);
+      } catch (e) {
+        const code = ["unauthorized", "account_inactive", "account_not_found"].includes(e.message) ? e.message : "request_failed";
+        const statusCode = code === "unauthorized" ? 401 : code === "account_inactive" ? 403 : code === "account_not_found" ? 404 : 500;
+        console.error("Telegram link API:", e.message);
+        return response({ ok: false, error: code }, statusCode, origin);
+      }
     }
-    if (request.method !== "POST" || url.pathname !== "/telegram/webhook") {
-      return json({ ok: false, error: "not_found" }, 404);
-    }
-    const expected = env.TELEGRAM_WEBHOOK_SECRET;
-    const received = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
-    if (!expected || !received || received !== expected) {
-      return json({ ok: false, error: "unauthorized" }, 401);
-    }
+    if (request.method === "GET" && url.pathname === "/health")
+      return response({ ok: true, service: "stock-pro-telegram", phase: 2 });
+    if (request.method !== "POST" || url.pathname !== "/telegram/webhook")
+      return response({ ok: false, error: "not_found" }, 404);
+    if (!env.TELEGRAM_WEBHOOK_SECRET ||
+        request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.TELEGRAM_WEBHOOK_SECRET)
+      return response({ ok: false, error: "unauthorized" }, 401);
     let update;
-    try {
-      update = await request.json();
-    } catch {
-      return json({ ok: false, error: "invalid_json" }, 400);
-    }
-    try {
-      await handleUpdate(update, env);
-      return json({ ok: true });
-    } catch (error) {
-      console.error("Stock Pro Telegram webhook error:", error && error.message ? error.message : "unknown");
-      return json({ ok: false, error: "processing_failed" }, 500);
+    try { update = await request.json(); } catch { return response({ ok: false, error: "invalid_json" }, 400); }
+    try { await handleUpdate(update, env); return response({ ok: true }); }
+    catch (e) {
+      console.error("Telegram webhook:", e.message);
+      return response({ ok: false, error: "processing_failed" }, 500);
     }
   }
 };

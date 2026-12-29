@@ -280,6 +280,7 @@ const App = {
     if (lang) lang.value = currentLang;
     if (theme) theme.value = document.documentElement.getAttribute("data-theme") || "light";
     if (store) store.value = (Auth.profile && Auth.profile.storeName) || "";
+    if (typeof TelegramLink !== "undefined") TelegramLink.load();
   },
 
   async saveSettings(e) {
