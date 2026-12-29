@@ -65,9 +65,12 @@ const TelegramLink = {
       const data = await this.request("/api/telegram/link-code", "POST");
       if (data.linked) {
         this.setStatus("هذا الحساب مرتبط بالفعل بحساب Telegram.", false);
+        if (button) button.disabled = true;
         return;
       }
       if (codeEl) codeEl.textContent = data.code;
+      const commandEl = document.getElementById("telegram-link-command");
+      if (commandEl) commandEl.textContent = "/link " + data.code;
       if (expiresEl) expiresEl.textContent = "صالح لمدة 5 دقائق فقط. لا تشاركه مع أي شخص.";
       if (wrap) wrap.style.display = "block";
       this.setStatus("تم إنشاء الرمز. افتح البوت وأرسل الأمر الموضح أدناه.", false);
