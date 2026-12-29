@@ -95,6 +95,39 @@ async function getDoc(env, path) {
   if (!r.ok) throw new Error("firestore_read_failed_" + r.status);
   return r.json();
 }
+function decodeValue(value) {
+  if (!value || typeof value !== "object") return null;
+  if ("stringValue" in value) return value.stringValue;
+  if ("integerValue" in value) return Number(value.integerValue);
+  if ("doubleValue" in value) return Number(value.doubleValue);
+  if ("booleanValue" in value) return value.booleanValue;
+  if ("timestampValue" in value) return value.timestampValue;
+  if ("nullValue" in value) return null;
+  if ("arrayValue" in value) return (value.arrayValue.values || []).map(decodeValue);
+  if ("mapValue" in value) return decodeFields(value.mapValue.fields || {});
+  return null;
+}
+function decodeFields(raw) {
+  const out = {};
+  for (const [key, value] of Object.entries(raw || {})) out[key] = decodeValue(value);
+  return out;
+}
+function docId(doc) { return String(doc?.name || "").split("/").pop() || ""; }
+async function listDocs(env, collectionPath, pageSize = 100) {
+  const token = await accessToken(env), all = [];
+  let pageToken = "";
+  do {
+    const url = new URL("https://firestore.googleapis.com/v1/" + docName(collectionPath));
+    url.searchParams.set("pageSize", String(pageSize));
+    if (pageToken) url.searchParams.set("pageToken", pageToken);
+    const r = await fetch(url.toString(), { headers: { authorization: "Bearer " + token } });
+    if (!r.ok) throw new Error("firestore_list_failed_" + r.status);
+    const data = await r.json();
+    all.push(...(data.documents || []));
+    pageToken = data.nextPageToken || "";
+  } while (pageToken && all.length < 500);
+  return all;
+}
 async function commit(env, writes) {
   const token = await accessToken(env);
   const r = await fetch("https://firestore.googleapis.com/v1/projects/" + PROJECT_ID +
@@ -236,18 +269,90 @@ async function account(input, env) {
     return reply(env, input.chatId, "الربط موجود لكن حساب Stock Pro غير نشط أو لم يعد متاحاً. استخدم /unlink عند الحاجة.");
   }
 }
+function workerCanReadProducts(who) {
+  const p = who.permissions || {};
+  return ["viewProducts", "createProducts", "editProducts", "deleteProducts", "adjustStock", "manageProducts"].some(k => p[k] === true);
+}
+async function linkedIdentity(input, env) {
+  if (input.chatType !== "private") throw new Error("private_chat_required");
+  const link = await getDoc(env, "telegramUsers/" + input.telegramId);
+  if (!link) throw new Error("telegram_not_linked");
+  const uid = str(link, "uid");
+  if (!uid) throw new Error("telegram_not_linked");
+  const who = await identity(env, uid);
+  if (who.role === "worker") {
+    const membership = await getDoc(env, "employeeMemberships/" + uid);
+    who.permissions = decodeFields(membership?.fields?.permissions?.mapValue?.fields || {});
+  } else who.permissions = {};
+  return who;
+}
+function safeProductLine(p, branchName, command) {
+  const qty = Number(p.quantity) || 0;
+  const min = Number.isFinite(Number(p.minStock)) ? Number(p.minStock) : 5;
+  const state = qty <= 0 ? "⛔ نفد المخزون" : qty <= min ? "⚠️ مخزون منخفض" : "✅ متوفر";
+  const name = String(p.name || "منتج دون اسم").slice(0, 90);
+  const branch = branchName ? " · " + String(branchName).slice(0, 45) : "";
+  return command === "stock" ? "• " + name + branch + "\n  الكمية: " + qty + " | الحد الأدنى: " + min + "\n  " + state
+    : "• " + name + branch + " — " + qty + " قطعة · " + state;
+}
+async function branchesCommand(input, env) {
+  const who = await linkedIdentity(input, env);
+  if (who.role !== "manager") return reply(env, input.chatId, "🔒 أمر /branches متاح للمدير فقط.");
+  const docs = await listDocs(env, "users/" + who.ownerUid + "/branches");
+  if (!docs.length) return reply(env, input.chatId, "لا توجد فروع مسجلة حالياً.");
+  const lines = docs.slice(0, 40).map(doc => {
+    const f = decodeFields(doc.fields || {});
+    return "• " + String(f.name || docId(doc)).slice(0, 80) + (f.active === false ? " — متوقف" : " — نشط");
+  });
+  return reply(env, input.chatId, "🏬 فروع متجرك (" + docs.length + "):\n" + lines.join("\n") + (docs.length > 40 ? "\n… تم عرض أول 40 فرعاً." : ""));
+}
+async function productsCommand(input, env, command) {
+  const who = await linkedIdentity(input, env);
+  if (who.role === "worker" && !workerCanReadProducts(who))
+    return reply(env, input.chatId, "🔒 ليس لديك صلاحية عرض المنتجات والمخزون في Stock Pro.");
+  let targets = [];
+  if (who.role === "worker") {
+    const branch = await getDoc(env, "users/" + who.ownerUid + "/branches/" + who.branchId);
+    if (!branch) return reply(env, input.chatId, "تعذّر العثور على فرع حسابك. تواصل مع مدير المتجر.");
+    const f = decodeFields(branch.fields || {});
+    targets = [{ id: who.branchId, name: f.name || who.branchId }];
+  } else {
+    const branches = await listDocs(env, "users/" + who.ownerUid + "/branches");
+    targets = branches.map(doc => {
+      const f = decodeFields(doc.fields || {});
+      return { id: docId(doc), name: f.name || docId(doc), active: f.active !== false };
+    }).filter(b => b.active);
+  }
+  const rows = [];
+  for (const branch of targets) {
+    const docs = await listDocs(env, "users/" + who.ownerUid + "/branches/" + branch.id + "/products");
+    for (const doc of docs) {
+      const f = decodeFields(doc.fields || {});
+      rows.push({ name: f.name, quantity: f.quantity, minStock: f.minStock, branchName: branch.name });
+    }
+  }
+  if (!rows.length) return reply(env, input.chatId, "لا توجد منتجات مسجلة في النطاق المسموح لحسابك.");
+  rows.sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "ar"));
+  const shown = rows.slice(0, 20);
+  const title = command === "stock" ? "📦 حالة المخزون" : "🧾 قائمة المنتجات";
+  const lines = shown.map(p => safeProductLine(p, who.role === "manager" ? p.branchName : "", command));
+  return reply(env, input.chatId, title + " (" + rows.length + " منتج):\n\n" + lines.join("\n\n") +
+    (rows.length > shown.length ? "\n\n… تم عرض أول " + shown.length + " منتجاً فقط." : ""));
+}
 async function handleUpdate(update, env) {
   const input = parseUpdate(update);
   if (!input) return;
   if (input.command === "start") return reply(env, input.chatId,
     "👋 مرحباً بك في Stock Pro | المساعد الذكي!\\n\\nلربط حسابك: افتح إعدادات Stock Pro وأنشئ رمز ربط مؤقتاً، ثم أرسل /link CODE هنا.\\nاكتب /help لعرض الأوامر.");
-  if (input.command === "help") return reply(env, input.chatId,
+  if (input.command === "help") return reply(env, input.chatId, "🤖 أوامر Stock Pro:\\n/start — بدء الاستخدام\\n/help — المساعدة\\n/link CODE — ربط الحساب\\n/unlink — إلغاء الربط\\n/account — حالة الربط\\n/branches — فروع المتجر (للمدير)\\n/products — قائمة المنتجات المسموح بها\\n/stock — حالة الكميات والمخزون\\n\\nالمبيعات والفواتير والتقارير المالية لم تُفعّل بعد.");
     "🤖 أوامر Stock Pro:\\n/start — بدء الاستخدام\\n/help — المساعدة\\n/link CODE — ربط الحساب\\n/unlink — إلغاء الربط\\n/account — حالة الربط\\n\\nأوامر المنتجات والمخزون والمبيعات والتقارير ستُفعّل بعد اختبارات الصلاحيات.");
   if (input.command === "link") return linkAccount(input, env);
   if (input.command === "unlink") return unlinkAccount(input, env);
   if (input.command === "account") return account(input, env);
-  const later = "هذا الأمر لم يُفعّل بعد. سيتم تفعيله بعد استكمال اختبارات صلاحيات المدير والعامل.";
-  if (["branches", "products", "stock", "sales", "invoices", "reports", "alerts", "settings"].includes(input.command))
+  if (input.command === "branches") return branchesCommand(input, env);
+  if (input.command === "products" || input.command === "stock") return productsCommand(input, env, input.command);
+  const later = "هذا الأمر لم يُفعّل بعد. سيتم تفعيله بعد استكمال اختبارات الصلاحيات.";
+  if (["sales", "invoices", "reports", "alerts", "settings"].includes(input.command))
     return reply(env, input.chatId, later);
   return reply(env, input.chatId, "الأمر غير معروف. اكتب /help.");
 }
@@ -278,7 +383,7 @@ export default {
       }
     }
     if (request.method === "GET" && url.pathname === "/health")
-      return response({ ok: true, service: "stock-pro-telegram", phase: 2 });
+      return response({ ok: true, service: "stock-pro-telegram", phase: 3 });
     if (request.method !== "POST" || url.pathname !== "/telegram/webhook")
       return response({ ok: false, error: "not_found" }, 404);
     if (!env.TELEGRAM_WEBHOOK_SECRET ||
