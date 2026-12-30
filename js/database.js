@@ -745,10 +745,9 @@ const Database = {
       branches.push({ id: branchDoc.id, name: branchData.name || branchDoc.id, invoices: todaySales.length, units: branchUnits, sales: branchSales, expenses: branchExpenses });
     }
     const gross = salesTotal - costTotal;
-    const outstandingDebts = await this.getOutstandingDebtTotal();
     return {
-      dateLabel, sales: salesTotal, expenses: expensesTotal, invoices, units, gross, outstandingDebts,
-      net: missingCostInvoices ? null : gross - expensesTotal - outstandingDebts,
+      dateLabel, sales: salesTotal, expenses: expensesTotal, invoices, units, gross,
+      net: missingCostInvoices ? null : gross - expensesTotal,
       missingCostInvoices,
       branches: branches.sort((a, b) => b.sales - a.sales)
     };
