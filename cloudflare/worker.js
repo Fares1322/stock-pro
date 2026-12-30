@@ -365,7 +365,7 @@ function parseUpdate(update) {
 async function linkAccount(input, env) {
   if (input.chatType !== "private") return reply(env, input.chatId, "لأمان حسابك، نفّذ الربط في محادثة خاصة مع البوت.");
   if (!/^[A-HJ-NP-Z2-9]{8}$/.test(input.argument))
-    return reply(env, input.chatId, "أنشئ رمزاً من إعدادات Stock Pro ثم أرسل:\n/link CODE");
+    return reply(env, input.chatId, "لربط حسابك، استخدم زر «ربط الآن مع Telegram» من إعدادات Stock Pro.");
   const digest = await hash(input.argument);
   const codeDoc = await getDoc(env, "telegramLinkCodes/" + digest);
   if (!codeDoc) return reply(env, input.chatId, "الرمز غير صحيح أو سبق استخدامه. أنشئ رمزاً جديداً من التطبيق.");
@@ -720,7 +720,7 @@ async function askCommand(input,env) {
   return reply(env,input.chatId,"أستطيع تحليل بيانات متجرك. جرّب:\n• ما المنتجات المنخفضة؟\n• كم مبيعات اليوم؟\n• كم مبيعات هذا الشهر؟\n• ما أفضل فرع؟\n• ما المنتجات الأكثر مبيعاً؟");
 }
 function helpMessage() {
-  return "🤖 أوامر Stock Pro | المساعد الذكي:\n/start — بدء الاستخدام\n/help — قائمة الأوامر\n/link CODE — ربط الحساب\n/unlink — إلغاء الربط\n/account — حالة الربط\n/products — المنتجات حسب الفروع\n/stock — حالة المخزون\n/lowstock — المنتجات المنخفضة\n/inventory_pdf — تقرير المخزون PDF\n/sales_pdf — تقرير المبيعات PDF (المدير)\n/daily — ملخص مبيعات اليوم (المدير)\n/monthly — ملخص مبيعات الشهر (المدير)\n/performance — أداء الفروع (المدير)\n/insights — تحليل ذكي للمتجر (المدير)\n/ask سؤالك — اسأل المساعد\n/branches — قائمة الفروع (المدير).";
+  return "🤖 أوامر Stock Pro | المساعد الذكي:\n/start — بدء الاستخدام\n/help — قائمة الأوامر\n/unlink — إلغاء الربط\n/account — حالة الربط\n/products — المنتجات حسب الفروع\n/stock — حالة المخزون\n/lowstock — المنتجات المنخفضة\n/inventory_pdf — تقرير المخزون PDF\n/sales_pdf — تقرير المبيعات PDF (المدير)\n/daily — ملخص مبيعات اليوم (المدير)\n/monthly — ملخص مبيعات الشهر (المدير)\n/performance — أداء الفروع (المدير)\n/insights — تحليل ذكي للمتجر (المدير)\n/ask سؤالك — اسأل المساعد\n/branches — قائمة الفروع (المدير).";
 }
 
 async function handleUpdate(update, env) {
@@ -741,8 +741,7 @@ async function handleUpdate(update, env) {
   if (input.command === "ask") {
     try { return await askCommand(input,env); } catch (e) { console.error("Telegram ask:",e.message); return reply(env,input.chatId,"تعذّر تحليل السؤال. جرّب /daily أو /lowstock."); }
   }
-  if (input.command === "link") return linkAccount(input, env);
-  if (input.command === "unlink") return unlinkAccount(input, env);
+    if (input.command === "unlink") return unlinkAccount(input, env);
   if (input.command === "account") return account(input, env);
   if (input.command === "lowstock") {
     try { return await lowStockCommand(input, env); }
