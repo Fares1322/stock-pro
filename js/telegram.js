@@ -1,23 +1,26 @@
 /* إشعارات Telegram - أحداث الفروع والمخزون */
 const TelegramAlert = {
-  URL: "https://script.google.com/macros/s/AKfycbwPAUo0pLS2mDaWUFn6gMSc89c880Ttx_-AEkKYF0vKTWrg4gSVRE6jyL8aY18a-6knaA/exec",
+  URL: "https://stock-pro-telegram.abdotlt33.workers.dev/api/telegram/notify",
   async send(data) {
-    if (!this.URL || !data || !data.branchId || !auth.currentUser) return false;
+    if (!data || !data.branchId || !auth.currentUser) return false;
     try {
       const idToken = await auth.currentUser.getIdToken();
-      const payload = {
-        idToken,
-        who: Auth.profile?.employeeName || Auth.profile?.name || "",
-        branchId: String(data.branchId),
-        action: String(data.action || "").slice(0, 80),
-        details: String(data.details || "").slice(0, 400),
-        productIds: Array.isArray(data.productIds)
-          ? [...new Set(data.productIds.map((id) => String(id || "")).filter((id) => /^[A-Za-z0-9_-]{1,150}$/.test(id)))].slice(0, 30)
-          : [],
-      };
-      // no-cors means the browser cannot inspect the Apps Script response.
-      await fetch(this.URL, { method: "POST", mode: "no-cors", keepalive: true, body: JSON.stringify(payload) });
-      return true;
+      const response = await fetch(this.URL, {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + idToken, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          branchId: String(data.branchId),
+          action: String(data.action || "").slice(0, 80),
+          details: String(data.details || "").slice(0, 240),
+          productIds: Array.isArray(data.productIds)
+            ? [...new Set(data.productIds.map(id => String(id || "")).filter(id => /^[A-Za-z0-9_-]{1,150}$/.test(id)))].slice(0, 20)
+            : []
+        }),
+        keepalive: true
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) throw new Error(result.error || "telegram_notify_failed");
+      return result.sent === true || result.stockAlerts > 0;
     } catch (e) {
       console.warn("Telegram alert failed", e);
       return false;
