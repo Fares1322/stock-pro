@@ -99,6 +99,10 @@ service cloud.firestore {
         }
       }
 
+      match /customerDebts/{docId} { allow read, write: if isOwner(ownerUid); }
+      match /debtPayments/{docId} { allow read, write: if isOwner(ownerUid); }
+      match /cashLedger/{docId} { allow read, write: if isOwner(ownerUid); }
+
       // Legacy owner data remains private to the owner.
       match /{legacyCollection}/{docId} {
         allow read, write: if isOwner(ownerUid);
