@@ -717,7 +717,7 @@ async function handleUpdate(update, env) {
       return linkAccount({ ...input, command: "link" }, env);
     }
     return reply(env, input.chatId,
-    "👋 مرحباً بك في Stock Pro | المساعد الذكي!\\n\\nلربط حسابك، اضغط زر «ربط Telegram» من إعدادات الموقع ثم وافق على فتح البوت.\\nاكتب /help لعرض الأوامر.");
+    "👋 مرحباً بك في Stock Pro | المساعد الذكي!\n\nلربط حسابك، اضغط زر «ربط Telegram» من إعدادات الموقع ثم وافق على فتح البوت.\nاكتب /help لعرض الأوامر.");
   }
   if (input.command === "help") {
     try { await syncTelegramCommands(env); } catch (e) { console.warn("Telegram command menu sync:", e.message); }
