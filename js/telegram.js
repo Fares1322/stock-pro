@@ -1,7 +1,9 @@
 /* إشعارات Telegram - أحداث الفروع والمخزون */
 const TelegramAlert = {
   URL: "https://stock-pro-telegram.abdotlt33.workers.dev/api/telegram/notify",
+  lastError: "",
   async send(data) {
+    this.lastError = "";
     if (!data || !data.branchId || !auth.currentUser) return false;
     try {
       const idToken = await auth.currentUser.getIdToken();
@@ -20,8 +22,10 @@ const TelegramAlert = {
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.ok) throw new Error(result.error || "telegram_notify_failed");
-      return result.sent === true || result.stockAlerts > 0;
+      if (result.sent !== true && !(result.stockAlerts > 0)) throw new Error((result.deliveryErrors || []).join("; ") || (result.recipients === 0 ? "telegram_no_recipient" : "telegram_not_delivered"));
+      return true;
     } catch (e) {
+      this.lastError = String(e?.message || "telegram_notify_failed");
       console.warn("Telegram alert failed", e);
       return false;
     }
@@ -43,7 +47,6 @@ const TelegramAlert = {
     const branchId = sale.branchId || (Auth.role === "worker" ? Auth.branchId : Branches.activeId);
     const sent = await this.send({ branchId, action: "تسجيل عملية بيع", details: sale.invoiceNo + " · " + sale.total,
       productIds: (sale.items || []).map((i) => i.productId) });
-    if (!sent) UI.toast("تم حفظ البيع، لكن تعذّر إرسال إشعار Telegram. تحقق من الربط وسجل الأخطاء.", "error");
     return sent;
   },
 };
