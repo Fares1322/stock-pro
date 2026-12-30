@@ -78,7 +78,7 @@ const Finance = {
           updatedAt:firebase.firestore.FieldValue.serverTimestamp()
         });
         tx.set(paymentRef,{
-          debtId:id, customerName:d.customerName||"", amount, remainingAfter:left,
+          debtId:id, customerName:d.customerName||"", customerPhone:d.customerPhone||"", amount, remainingAfter:left,
           branchId:Auth.branchId, workerUid:Auth.currentUser.uid,
           workerName:Auth.profile?.employeeName||Auth.currentUser.email||"عامل",
           date:now, createdAt:firebase.firestore.FieldValue.serverTimestamp(),
@@ -150,16 +150,18 @@ const Finance = {
           payments: paymentsSnap.docs.map(d => ({ id:d.id, ...d.data(), branchId:branchDoc.id, branchName }))
         };
       }));
-      const [legacySnap, legacyPaymentsSnap, cashSnap] = await Promise.all([
+      const [legacySnap, legacyPaymentsSnap] = await Promise.all([
         this.ref("customerDebts").get(),
-        this.ref("debtPayments").get(),
-        this.ref("cashLedger").orderBy("date", "desc").limit(300).get()
+        this.ref("debtPayments").get()
       ]);
+      let cashSnap = null;
+      try { cashSnap = await this.ref("cashLedger").orderBy("date", "desc").limit(300).get(); }
+      catch (cashError) { console.warn("Cash ledger unavailable; debt records will still load:", cashError); }
       const legacy = legacySnap.docs.map(d => ({ id:d.id, ...d.data(), branchName:"سجل سابق", debtPath:"legacy" }));
       const legacyPayments = legacyPaymentsSnap.docs.map(d => ({ id:d.id, ...d.data(), branchName:"سجل سابق" }));
       this.debts = [...branchRows.flatMap(x => x.debts), ...legacy].sort((a,b) => String(b.date || "").localeCompare(String(a.date || "")));
       this.payments = [...branchRows.flatMap(x => x.payments), ...legacyPayments].sort((a,b) => String(b.date || "").localeCompare(String(a.date || "")));
-      this.cash = cashSnap.docs.map(d => ({id:d.id,...d.data()})).filter(x => x.direction === "in" || x.direction === "out");
+      this.cash = cashSnap ? cashSnap.docs.map(d => ({id:d.id,...d.data()})).filter(x => x.direction === "in" || x.direction === "out") : [];
       this.render();
     } catch (e) { UI.toast(Auth.mapError(e), "error"); }
   },
@@ -216,7 +218,7 @@ const Finance = {
         if (left === 0) tx.delete(debtRef);
         else tx.update(debtRef, { paidAmount:paid, remainingAmount:left, status:"partial", updatedAt:firebase.firestore.FieldValue.serverTimestamp() });
         tx.set(paymentRef, {
-          debtId:id, customerName:d.customerName || "", amount, remainingAfter:left,
+          debtId:id, customerName:d.customerName || "", customerPhone:d.customerPhone || "", amount, remainingAfter:left,
           branchId:d.branchId || debt.branchId || "", workerUid:d.workerUid || "",
           workerName:d.workerName || "", date:now,
           createdAt:firebase.firestore.FieldValue.serverTimestamp(),
