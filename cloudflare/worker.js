@@ -4,7 +4,10 @@
  */
 const PROJECT_ID = "smart-shop-manager-91f19";
 const FIREBASE_API_KEY = "AIzaSyBbz62UoHjbHUXhUHE0BhfU80zgmvtjjRY";
-const ORIGINS = new Set(["https://stock-pro-95g.pages.dev", "https://8d32e59e.stock-pro-95g.pages.dev", "https://fares1322.github.io"]);
+const ORIGINS = new Set(["https://stock-pro-95g.pages.dev", "https://fares1322.github.io"]);
+function isAllowedOrigin(origin) {
+  return ORIGINS.has(origin) || /^https:\/\/[a-z0-9-]+\.stock-pro-95g\.pages\.dev$/i.test(origin);
+}
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_TTL = 5 * 60 * 1000;
 let oauthToken = "";
@@ -12,7 +15,7 @@ let oauthUntil = 0;
 
 function response(data, status = 200, origin = "") {
   const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
-  if (ORIGINS.has(origin)) Object.assign(headers, {
+  if (isAllowedOrigin(origin)) Object.assign(headers, {
     "access-control-allow-origin": origin,
     "access-control-allow-methods": "GET, POST, OPTIONS",
     "access-control-allow-headers": "Authorization, Content-Type, Cache-Control",
@@ -794,9 +797,9 @@ export default {
     const url = new URL(request.url);
     const origin = request.headers.get("origin") || "";
     if (url.pathname.startsWith("/api/telegram/")) {
-      if (origin && !ORIGINS.has(origin)) return response({ ok: false, error: "origin_not_allowed" }, 403);
+      if (origin && !isAllowedOrigin(origin)) return response({ ok: false, error: "origin_not_allowed" }, 403);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: {
-        ...(ORIGINS.has(origin) ? {
+        ...(isAllowedOrigin(origin) ? {
           "access-control-allow-origin": origin,
           "access-control-allow-methods": "GET, POST, OPTIONS",
           "access-control-allow-headers": "Authorization, Content-Type, Cache-Control",
