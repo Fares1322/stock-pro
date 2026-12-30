@@ -278,11 +278,47 @@ async function sendTelegramFile(env, method, chatId, filename, content, mimeType
   if (!r.ok || !data.ok) throw new Error("telegram_file_send_failed");
   return data;
 }
-function csvCell(value) {
-  const s = String(value ?? "").replace(/[\r\n]+/g, " ");
-  return '"' + s.replace(/"/g, '""') + '"';
+function htmlEscape(value) {
+  return String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 }
-function makeCsv(rows) { return "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n"); }
+async function makePdf(env, title, subtitle, headers, rows) {
+  if (!env.BROWSER || typeof env.BROWSER.quickAction !== "function")
+    throw new Error("browser_binding_missing");
+  const tableRows = rows.map(row => "<tr>" + row.map(value => "<td>" + htmlEscape(value) + "</td>").join("") + "</tr>").join("");
+  const html = \`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+    <style>
+      @page{size:A4;margin:15mm}
+      *{box-sizing:border-box}
+      body{font-family:"Noto Naskh Arabic","Noto Sans Arabic",Tahoma,Arial,sans-serif;direction:rtl;text-align:right;color:#172033;margin:0}
+      header{border-bottom:4px solid #c49a42;padding:0 0 14px;margin-bottom:20px}
+      h1{font-size:25px;color:#132b46;margin:0 0 5px}
+      .sub{font-size:12px;color:#667085}
+      .meta{margin:12px 0 18px;color:#475467;font-size:12px}
+      table{width:100%;border-collapse:collapse;font-size:11px}
+      thead{display:table-header-group}
+      tr{break-inside:avoid;page-break-inside:avoid}
+      th{background:#132b46;color:#fff;font-weight:700}
+      th,td{border:1px solid #d8dee8;padding:8px;text-align:right;vertical-align:top}
+      tbody tr:nth-child(even){background:#f5f7fa}
+      footer{margin-top:22px;border-top:1px solid #d8dee8;padding-top:10px;text-align:center;color:#667085;font-size:10px}
+    </style></head><body>
+    <header><h1>Stock Pro | \${htmlEscape(title)}</h1><div class="sub">نظام إدارة المحلات والمخزون</div></header>
+    <div class="meta">\${htmlEscape(subtitle)} · تاريخ الإنشاء: \${new Date().toLocaleString("ar-DZ")}</div>
+    <table><thead><tr>\${headers.map(h=>"<th>"+htmlEscape(h)+"</th>").join("")}</tr></thead><tbody>\${tableRows}</tbody></table>
+    <footer>تم إنشاء هذا التقرير بواسطة Stock Pro</footer>
+    </body></html>\`;
+  const result = await env.BROWSER.quickAction("pdf", {
+    html,
+    pdfOptions: { format: "A4", printBackground: true, preferCSSPageSize: true, displayHeaderFooter: true,
+      footerTemplate: '<div style="width:100%;font-size:9px;text-align:center;color:#667085;padding:0 15mm"><span class="pageNumber"></span> / <span class="totalPages"></span></div>',
+      margin: { top:"15mm", bottom:"18mm", left:"15mm", right:"15mm" } }
+  });
+  if (!result || !result.ok) throw new Error("pdf_render_failed");
+  const bytes = new Uint8Array(await result.arrayBuffer());
+  if (bytes.length < 500 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46)
+    throw new Error("invalid_pdf_output");
+  return bytes;
+}
 function imageBytes(dataUrl) {
   const match = String(dataUrl || "").match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/i);
   if (!match) return null;
@@ -506,49 +542,51 @@ async function photoCommand(input, env) {
   }
   return reply(env, input.chatId, "لم أجد المنتج بهذا الاسم في الفروع المسموح بها.");
 }
-async function inventoryFileCommand(input, env) {
+async function inventoryPdfCommand(input, env) {
   const who = await linkedIdentity(input, env);
-  if (who.role === "worker" && !workerCanReadProducts(who)) return reply(env, input.chatId, "🔒 ليس لديك صلاحية عرض المنتجات والمخزون.");
+  if (who.role === "worker" && !workerCanReadProducts(who))
+    return reply(env, input.chatId, "🔒 ليس لديك صلاحية عرض المنتجات والمخزون.");
   const branches = await scopedBranches(who, env);
-  const rows = [["الفرع", "المنتج", "الكمية", "الحد الأدنى", "الحالة"]];
+  const rows = [];
   for (const branch of branches) {
     const docs = await listDocs(env, "users/" + who.ownerUid + "/branches/" + branch.id + "/products");
     for (const doc of docs) {
-      const p = decodeFields(doc.fields || {}), qty = Number(p.quantity) || 0;
+      const p = decodeFields(doc.fields || {});
+      const qty = Number(p.quantity) || 0;
       const min = Number.isFinite(Number(p.minStock)) ? Number(p.minStock) : 5;
       rows.push([branch.name, p.name || docId(doc), qty, min, qty <= 0 ? "نفد المخزون" : qty <= min ? "مخزون منخفض" : "متوفر"]);
     }
   }
-  if (rows.length === 1) return reply(env, input.chatId, "لا توجد منتجات لإعداد التقرير.");
-  return sendTelegramFile(env, "sendDocument", input.chatId, "StockPro-Inventory-" + new Date().toISOString().slice(0,10) + ".csv",
-    makeCsv(rows), "text/csv; charset=utf-8", "📦 تقرير المخزون حسب الفروع");
+  if (!rows.length) return reply(env, input.chatId, "لا توجد منتجات لإعداد التقرير.");
+  const pdf = await makePdf(env, "تقرير المخزون", "تقرير حسب الفروع · " + rows.length + " منتج", ["الفرع","المنتج","الكمية","الحد الأدنى","الحالة"], rows);
+  return sendTelegramFile(env, "sendDocument", input.chatId, "StockPro-Inventory-" + new Date().toISOString().slice(0,10) + ".pdf",
+    pdf, "application/pdf", "📦 تقرير المخزون حسب الفروع");
 }
-async function salesFileCommand(input, env) {
+async function salesPdfCommand(input, env) {
   const who = await linkedIdentity(input, env);
   if (who.role !== "manager") return reply(env, input.chatId, "🔒 تقرير المبيعات متاح للمدير فقط.");
   const branches = await scopedBranches(who, env);
-  const rows = [["الفرع", "رقم الفاتورة", "التاريخ", "المنفذ", "عدد القطع", "إجمالي البيع"]];
+  const rows = [];
   for (const branch of branches) {
     const docs = await listDocs(env, "users/" + who.ownerUid + "/branches/" + branch.id + "/sales");
     for (const doc of docs) {
       const s = decodeFields(doc.fields || {});
       const units = Array.isArray(s.items) ? s.items.reduce((n, item) => n + (Number(item.quantity) || 0), 0) : 0;
-      rows.push([branch.name, s.invoiceNo || docId(doc), s.date || s.createdAt || "", s.workerName || s.createdByName || "", units, Number(s.total) || 0]);
+      rows.push([branch.name, s.invoiceNo || docId(doc), s.date || s.createdAt || "", s.workerName || s.createdByName || "", units, (Number(s.total) || 0).toLocaleString("ar-DZ") + " دج"]);
     }
   }
-  if (rows.length === 1) return reply(env, input.chatId, "لا توجد مبيعات لإعداد التقرير.");
-  const header = rows.shift();
+  if (!rows.length) return reply(env, input.chatId, "لا توجد مبيعات لإعداد التقرير.");
   rows.sort((a,b) => String(b[2]).localeCompare(String(a[2])));
-  rows.unshift(header);
-  return sendTelegramFile(env, "sendDocument", input.chatId, "StockPro-Sales-" + new Date().toISOString().slice(0,10) + ".csv",
-    makeCsv(rows), "text/csv; charset=utf-8", "📊 تقرير المبيعات — المدير فقط");
+  const pdf = await makePdf(env, "تقرير المبيعات", "تقرير جميع الفروع · " + rows.length + " فاتورة", ["الفرع","رقم الفاتورة","التاريخ","العامل","القطع","إجمالي البيع"], rows);
+  return sendTelegramFile(env, "sendDocument", input.chatId, "StockPro-Sales-" + new Date().toISOString().slice(0,10) + ".pdf",
+    pdf, "application/pdf", "📊 تقرير المبيعات — المدير فقط");
 }
 async function handleUpdate(update, env) {
   const input = parseUpdate(update);
   if (!input) return;
   if (input.command === "start") return reply(env, input.chatId,
     "👋 مرحباً بك في Stock Pro | المساعد الذكي!\n\nلربط حسابك: افتح إعدادات Stock Pro وأنشئ رمز ربط مؤقتاً، ثم أرسل /link CODE هنا.\nاكتب /help لعرض الأوامر.");
-  if (input.command === "help") return reply(env, input.chatId, "🤖 أوامر Stock Pro:\n/start — بدء الاستخدام\n/help — المساعدة\n/link CODE — ربط الحساب\n/unlink — إلغاء الربط\n/account — حالة الربط\n/branches — الفروع (للمدير)\n/products — قائمة المنتجات\n/stock — حالة المخزون\n/inventory_file — ملف المخزون CSV\n/photo اسم_المنتج — إرسال صورة المنتج\n/sales_file — تقرير المبيعات CSV (للمدير فقط).");
+  if (input.command === "help") return reply(env, input.chatId, "🤖 أوامر Stock Pro:\n/start — بدء الاستخدام\n/help — المساعدة\n/link CODE — ربط الحساب\n/unlink — إلغاء الربط\n/account — حالة الربط\n/branches — الفروع (للمدير)\n/products — قائمة المنتجات\n/stock — حالة المخزون\n/inventory_pdf — تقرير المخزون PDF\n/photo اسم_المنتج — إرسال صورة المنتج\n/sales_pdf — تقرير المبيعات PDF (للمدير فقط).");
   if (input.command === "link") return linkAccount(input, env);
   if (input.command === "unlink") return unlinkAccount(input, env);
   if (input.command === "account") return account(input, env);
@@ -556,13 +594,13 @@ async function handleUpdate(update, env) {
     try { return await photoCommand(input, env); }
     catch (e) { console.error("Telegram photo:", e.message); return reply(env, input.chatId, "تعذّر إرسال صورة المنتج. تحقق من وجود صورة وصلاحية العرض."); }
   }
-  if (input.command === "inventory_file") {
-    try { return await inventoryFileCommand(input, env); }
-    catch (e) { console.error("Telegram inventory file:", e.message); return reply(env, input.chatId, "تعذّر إعداد ملف المخزون. حاول مجدداً."); }
+  if (input.command === "inventory_pdf") {
+    try { return await inventoryPdfCommand(input, env); }
+    catch (e) { console.error("Telegram inventory PDF:", e.message); return reply(env, input.chatId, "تعذّر إنشاء PDF المخزون. حاول مجدداً."); }
   }
-  if (input.command === "sales_file") {
-    try { return await salesFileCommand(input, env); }
-    catch (e) { console.error("Telegram sales file:", e.message); return reply(env, input.chatId, "تعذّر إعداد تقرير المبيعات. حاول مجدداً."); }
+  if (input.command === "sales_pdf") {
+    try { return await salesPdfCommand(input, env); }
+    catch (e) { console.error("Telegram sales PDF:", e.message); return reply(env, input.chatId, "تعذّر إنشاء PDF المبيعات. حاول مجدداً."); }
   }
   if (["branches", "products", "stock"].includes(input.command)) {
     try {
