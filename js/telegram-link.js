@@ -11,7 +11,8 @@ const TelegramLink = {
     const token = await user.getIdToken();
     const result = await fetch(this.workerUrl + path, {
       method: method || "GET",
-      headers: { Authorization: "Bearer " + token }
+      cache: "no-store",
+      headers: { Authorization: "Bearer " + token, "Cache-Control": "no-cache" }
     });
     const data = await result.json().catch(() => ({}));
     if (!result.ok || !data.ok) {
@@ -116,7 +117,7 @@ const TelegramLink = {
 
 // Keep the displayed connection state synchronized when the user returns from Telegram.
 window.addEventListener("pageshow", () => {
-  if (auth.currentUser) TelegramLink.load();
+  if (Auth.currentUser) TelegramLink.load();
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && auth.currentUser) TelegramLink.load();
