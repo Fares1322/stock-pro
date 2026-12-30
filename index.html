@@ -33,6 +33,7 @@
         <button class="nav-item" data-page="reports"><span class="icon">📈</span><span data-i18n="reports">التقارير</span></button>
         <button class="nav-item" data-page="branches"><span class="icon">🏬</span><span data-i18n="branches">الفروع</span></button>
         <button class="nav-item" data-page="finance"><span class="icon">💰</span><span>الصندوق والديون</span></button>
+        <button class="nav-item" data-page="debts"><span class="icon">🤝</span><span>تسجيل دين</span></button>
         <button class="nav-item" data-page="manager-sales-reports"><span class="icon">📑</span><span>تقارير مبيعات العمال والفروع</span></button>
         <button class="nav-item" data-page="manager-archive"><span class="icon">🧾</span><span data-i18n="invoiceArchive">أرشيف الفواتير</span></button>
         <button class="nav-item" data-page="settings"><span class="icon">⚙️</span><span data-i18n="settings">الإعدادات</span></button>
@@ -345,11 +346,7 @@
             <div class="stat-card"><div class="stat-icon">🤝</div><div class="stat-label">إجمالي الديون المتبقية</div><div class="stat-value" id="finance-debt-total">0</div></div>
           </div>
           <div class="panel-grid">
-            <div class="card"><h3>تسجيل دين على زبون</h3><form onsubmit="Finance.addDebt(event)">
-              <div class="form-group"><label>اسم الزبون</label><input id="finance-debtor" required /></div>
-              <div class="form-group"><label>مبلغ الدين</label><input id="finance-debt-amount" type="number" min="1" step="0.01" required /></div>
-              <div class="form-group"><label>ملاحظات</label><input id="finance-debt-note" /></div><button class="btn btn-primary" type="submit">حفظ الدين</button>
-            </form></div>
+
             <div class="card"><h3>تسجيل حركة صندوق</h3><form onsubmit="Finance.addCash(event)">
               <div class="form-group"><label>نوع الحركة</label><select id="finance-cash-direction"><option value="in">مبلغ داخل</option><option value="out">مبلغ خارج</option></select></div>
               <div class="form-group"><label>المبلغ</label><input id="finance-cash-amount" type="number" min="0.01" step="0.01" required /></div>
@@ -359,6 +356,19 @@
           <div class="card"><h3>ديون الزبائن والتسديدات</h3><div id="finance-debts"></div></div>
           <div class="card"><h3>سجل حركات الصندوق</h3><div id="finance-cash-list"></div></div>
           <p class="muted">رصيد الصندوق يجمع الحركات المسجلة في هذا الدفتر فقط، ولا يمثل تلقائياً كل مبيعات المتجر أو رصيد البنك.</p>
+        </section>
+
+        <section class="page" id="debts-page">
+          <div class="card">
+            <h3>تسجيل دين على زبون</h3>
+            <p class="muted">سجّل الدين للزبون الذي اشترى من فرعك بالدين. سيظهر تلقائياً لدى المدير.</p>
+            <form onsubmit="Finance.addDebt(event)">
+              <div class="form-group"><label>اسم الزبون</label><input id="worker-debtor" maxlength="120" required /></div>
+              <div class="form-group"><label>مبلغ الدين</label><input id="worker-debt-amount" type="number" min="0.01" step="0.01" required /></div>
+              <div class="form-group"><label>ملاحظات</label><input id="worker-debt-note" maxlength="300" /></div>
+              <button class="btn btn-primary" type="submit">حفظ الدين وإبلاغ المدير</button>
+            </form>
+          </div>
         </section>
 
         <!-- Manager-only detailed sales reports -->
