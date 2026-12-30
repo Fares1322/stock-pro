@@ -646,6 +646,53 @@ const Database = {
     return list;
   },
 
+  // Manager-only daily summary across active branches; costs stay behind Costs.sales().
+  async getManagerDailyOverview() {
+    if (Auth.role !== "manager" || !Auth.uid()) throw new Error("ملخص اليوم متاح للمدير فقط");
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const end = start + 24 * 60 * 60 * 1000;
+    const dateLabel = now.toLocaleDateString("ar-DZ", { year: "numeric", month: "long", day: "numeric" });
+    const branchesSnap = await db.collection("users").doc(Auth.uid()).collection("branches").get();
+    const branches = [];
+    let salesTotal = 0, expensesTotal = 0, costTotal = 0, invoices = 0, units = 0, missingCostInvoices = 0;
+    for (const branchDoc of branchesSnap.docs) {
+      const branchData = branchDoc.data() || {};
+      if (branchData.active === false) continue;
+      const [salesSnap, expensesSnap] = await Promise.all([
+        branchDoc.ref.collection("sales").get(),
+        branchDoc.ref.collection("expenses").get()
+      ]);
+      const rawSales = salesSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+      const todaySales = rawSales.filter(s => {
+        const stamp = new Date(s.date || s.createdAt?.toDate?.() || 0).getTime();
+        return Number.isFinite(stamp) && stamp >= start && stamp < end;
+      });
+      const pricedSales = await Costs.sales(todaySales, branchDoc.id);
+      const todayExpenses = expensesSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => {
+        const stamp = new Date(x.date || x.createdAt?.toDate?.() || 0).getTime();
+        return Number.isFinite(stamp) && stamp >= start && stamp < end;
+      });
+      const branchSales = todaySales.reduce((sum, s) => sum + (Number(s.total) || 0), 0);
+      const branchUnits = todaySales.reduce((sum, s) => sum + (s.items || []).reduce((n, item) => n + (Number(item.quantity) || 0), 0), 0);
+      const branchExpenses = todayExpenses.reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+      for (const sale of pricedSales) {
+        if (Number.isFinite(Number(sale.cost))) costTotal += Number(sale.cost);
+        else missingCostInvoices++;
+      }
+      salesTotal += branchSales; expensesTotal += branchExpenses;
+      invoices += todaySales.length; units += branchUnits;
+      branches.push({ id: branchDoc.id, name: branchData.name || branchDoc.id, invoices: todaySales.length, units: branchUnits, sales: branchSales, expenses: branchExpenses });
+    }
+    const gross = salesTotal - costTotal;
+    return {
+      dateLabel, sales: salesTotal, expenses: expensesTotal, invoices, units, gross,
+      net: missingCostInvoices ? null : gross - expensesTotal,
+      missingCostInvoices,
+      branches: branches.sort((a, b) => b.sales - a.sales)
+    };
+  },
+
   // ---- Manager overview: read statistics for a specific branch without
   // changing the currently selected branch. This keeps the manager page
   // independent from the branch workspace.
