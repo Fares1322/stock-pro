@@ -32,8 +32,8 @@
         <button class="nav-item" data-page="expenses"><span class="icon">💸</span><span data-i18n="expenses">المصاريف</span></button>
         <button class="nav-item" data-page="reports"><span class="icon">📈</span><span data-i18n="reports">التقارير</span></button>
         <button class="nav-item" data-page="branches"><span class="icon">🏬</span><span data-i18n="branches">الفروع</span></button>
-        <button class="nav-item" data-page="finance"><span class="icon">💰</span><span>الصندوق والديون</span></button>
-        <button class="nav-item" data-page="debts"><span class="icon">🤝</span><span>تسجيل دين</span></button>
+        
+        <button class="nav-item" data-page="debts"><span class="icon">🤝</span><span>الديون والسداد</span></button>
         <button class="nav-item" data-page="manager-sales-reports"><span class="icon">📑</span><span>تقارير مبيعات العمال والفروع</span></button>
         <button class="nav-item" data-page="manager-archive"><span class="icon">🧾</span><span data-i18n="invoiceArchive">أرشيف الفواتير</span></button>
         <button class="nav-item" data-page="settings"><span class="icon">⚙️</span><span data-i18n="settings">الإعدادات</span></button>
@@ -360,16 +360,22 @@
         </section>
 
         <section class="page" id="debts-page">
+          <div class="stats-grid">
+            <div class="stat-card highlight"><div class="stat-icon">💰</div><div class="stat-label">إجمالي الديون المتبقية</div><div class="stat-value" id="worker-debt-total">0</div></div>
+            <div class="stat-card"><div class="stat-icon">👥</div><div class="stat-label">عدد المدينين</div><div class="stat-value" id="worker-debtor-count">0</div></div>
+          </div>
           <div class="card">
-            <h3>تسجيل دين على زبون</h3>
-            <p class="muted">سجّل الدين للزبون الذي اشترى من فرعك بالدين. سيظهر تلقائياً لدى المدير.</p>
+            <div class="toolbar"><div><h3>تسجيل دين جديد</h3><p class="muted">تُسجّل الديون والسدادات في فرعك فقط.</p></div><button class="btn btn-outline btn-sm" type="button" onclick="Finance.loadWorker()">تحديث القائمة</button></div>
             <form onsubmit="Finance.addDebt(event)">
-              <div class="form-group"><label>اسم الزبون</label><input id="worker-debtor" maxlength="120" required /></div>
-              <div class="form-group"><label>مبلغ الدين</label><input id="worker-debt-amount" type="number" min="0.01" step="0.01" required /></div>
-              <div class="form-group"><label>ملاحظات</label><input id="worker-debt-note" maxlength="300" /></div>
-              <button class="btn btn-primary" type="submit">حفظ الدين وإبلاغ المدير</button>
+              <div class="form-grid">
+                <div class="form-group"><label for="worker-debtor">اسم الزبون</label><input id="worker-debtor" maxlength="120" required /></div>
+                <div class="form-group"><label for="worker-debt-amount">مبلغ الدين</label><input id="worker-debt-amount" type="number" min="0.01" step="0.01" required /></div>
+                <div class="form-group"><label for="worker-debt-note">ملاحظات</label><input id="worker-debt-note" maxlength="300" /></div>
+              </div>
+              <button class="btn btn-primary" type="submit">حفظ الدين</button>
             </form>
           </div>
+          <div class="card"><h3>قائمة المدينين والسداد</h3><div id="worker-debts-list"></div></div>
         </section>
 
         <!-- Manager-only detailed sales reports -->
