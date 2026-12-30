@@ -113,3 +113,11 @@ const TelegramLink = {
     }
   }
 };
+
+// Keep the displayed connection state synchronized when the user returns from Telegram.
+window.addEventListener("pageshow", () => {
+  if (auth.currentUser) TelegramLink.load();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && auth.currentUser) TelegramLink.load();
+});
