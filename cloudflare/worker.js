@@ -266,6 +266,31 @@ async function sendTelegram(env, method, payload) {
   const data = await r.json();
   if (!r.ok || !data.ok) throw new Error("telegram_api_failed");
 }
+async function sendTelegramFile(env, method, chatId, filename, content, mimeType, caption = "") {
+  if (!env.BOT_TOKEN) throw new Error("bot_token_missing");
+  const form = new FormData();
+  form.set("chat_id", String(chatId));
+  if (caption) form.set("caption", String(caption).slice(0, 900));
+  const bytes = content instanceof Uint8Array ? content : new TextEncoder().encode(String(content));
+  form.set(method === "sendPhoto" ? "photo" : "document", new Blob([bytes], { type: mimeType }), filename);
+  const r = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/" + method, { method: "POST", body: form });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || !data.ok) throw new Error("telegram_file_send_failed");
+  return data;
+}
+function csvCell(value) {
+  const s = String(value ?? "").replace(/[\r\n]+/g, " ");
+  return '"' + s.replace(/"/g, '""') + '"';
+}
+function makeCsv(rows) { return "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n"); }
+function imageBytes(dataUrl) {
+  const match = String(dataUrl || "").match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/i);
+  if (!match) return null;
+  const binary = atob(match[2]), bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const ext = match[1].toLowerCase() === "jpg" ? "jpeg" : match[1].toLowerCase();
+  return { bytes, mime: "image/" + ext, ext };
+}
 const reply = (env, chatId, text) => sendTelegram(env, "sendMessage", {
   chat_id: chatId, text: String(text).slice(0, 3500), disable_web_page_preview: true
 });
@@ -448,15 +473,97 @@ async function productsCommand(input, env, command) {
   return reply(env, input.chatId, title + " (" + total + " منتج)\n\n" + sections.join("\n\n") +
     (total > shown ? "\n\n… تم عرض " + shown + " من أصل " + total + " منتجاً." : ""));
 }
+async function scopedBranches(who, env) {
+  if (who.role === "worker") {
+    const doc = await getDoc(env, "users/" + who.ownerUid + "/branches/" + who.branchId);
+    if (!doc) return [];
+    const f = decodeFields(doc.fields || {});
+    return [{ id: who.branchId, name: f.name || who.branchId }];
+  }
+  const docs = await listDocs(env, "users/" + who.ownerUid + "/branches");
+  return docs.map(doc => {
+    const f = decodeFields(doc.fields || {});
+    return { id: docId(doc), name: f.name || docId(doc), active: f.active !== false };
+  }).filter(b => b.active);
+}
+async function photoCommand(input, env) {
+  const who = await linkedIdentity(input, env);
+  if (who.role === "worker" && !workerCanReadProducts(who)) return reply(env, input.chatId, "🔒 ليس لديك صلاحية عرض المنتجات.");
+  const query = String(input.argument || "").trim().toLowerCase();
+  if (!query) return reply(env, input.chatId, "استخدم الأمر هكذا:\n/photo اسم_المنتج");
+  const branches = await scopedBranches(who, env);
+  for (const branch of branches) {
+    const docs = await listDocs(env, "users/" + who.ownerUid + "/branches/" + branch.id + "/products");
+    const found = docs.find(doc => {
+      const p = decodeFields(doc.fields || {});
+      return docId(doc).toLowerCase() === query || String(p.name || "").toLowerCase().includes(query);
+    });
+    if (!found) continue;
+    const p = decodeFields(found.fields || {}), img = imageBytes(p.image);
+    if (!img) return reply(env, input.chatId, "هذا المنتج لا يحتوي على صورة قابلة للإرسال.");
+    return sendTelegramFile(env, "sendPhoto", input.chatId, "StockPro-" + docId(found) + "." + img.ext,
+      img.bytes, img.mime, "📦 " + String(p.name || "المنتج").slice(0, 180) + "\n🏬 " + branch.name);
+  }
+  return reply(env, input.chatId, "لم أجد المنتج بهذا الاسم في الفروع المسموح بها.");
+}
+async function inventoryFileCommand(input, env) {
+  const who = await linkedIdentity(input, env);
+  if (who.role === "worker" && !workerCanReadProducts(who)) return reply(env, input.chatId, "🔒 ليس لديك صلاحية عرض المنتجات والمخزون.");
+  const branches = await scopedBranches(who, env);
+  const rows = [["الفرع", "المنتج", "الكمية", "الحد الأدنى", "الحالة"]];
+  for (const branch of branches) {
+    const docs = await listDocs(env, "users/" + who.ownerUid + "/branches/" + branch.id + "/products");
+    for (const doc of docs) {
+      const p = decodeFields(doc.fields || {}), qty = Number(p.quantity) || 0;
+      const min = Number.isFinite(Number(p.minStock)) ? Number(p.minStock) : 5;
+      rows.push([branch.name, p.name || docId(doc), qty, min, qty <= 0 ? "نفد المخزون" : qty <= min ? "مخزون منخفض" : "متوفر"]);
+    }
+  }
+  if (rows.length === 1) return reply(env, input.chatId, "لا توجد منتجات لإعداد التقرير.");
+  return sendTelegramFile(env, "sendDocument", input.chatId, "StockPro-Inventory-" + new Date().toISOString().slice(0,10) + ".csv",
+    makeCsv(rows), "text/csv; charset=utf-8", "📦 تقرير المخزون حسب الفروع");
+}
+async function salesFileCommand(input, env) {
+  const who = await linkedIdentity(input, env);
+  if (who.role !== "manager") return reply(env, input.chatId, "🔒 تقرير المبيعات متاح للمدير فقط.");
+  const branches = await scopedBranches(who, env);
+  const rows = [["الفرع", "رقم الفاتورة", "التاريخ", "المنفذ", "عدد القطع", "إجمالي البيع"]];
+  for (const branch of branches) {
+    const docs = await listDocs(env, "users/" + who.ownerUid + "/branches/" + branch.id + "/sales");
+    for (const doc of docs) {
+      const s = decodeFields(doc.fields || {});
+      const units = Array.isArray(s.items) ? s.items.reduce((n, item) => n + (Number(item.quantity) || 0), 0) : 0;
+      rows.push([branch.name, s.invoiceNo || docId(doc), s.date || s.createdAt || "", s.workerName || s.createdByName || "", units, Number(s.total) || 0]);
+    }
+  }
+  if (rows.length === 1) return reply(env, input.chatId, "لا توجد مبيعات لإعداد التقرير.");
+  const header = rows.shift();
+  rows.sort((a,b) => String(b[2]).localeCompare(String(a[2])));
+  rows.unshift(header);
+  return sendTelegramFile(env, "sendDocument", input.chatId, "StockPro-Sales-" + new Date().toISOString().slice(0,10) + ".csv",
+    makeCsv(rows), "text/csv; charset=utf-8", "📊 تقرير المبيعات — المدير فقط");
+}
 async function handleUpdate(update, env) {
   const input = parseUpdate(update);
   if (!input) return;
   if (input.command === "start") return reply(env, input.chatId,
     "👋 مرحباً بك في Stock Pro | المساعد الذكي!\n\nلربط حسابك: افتح إعدادات Stock Pro وأنشئ رمز ربط مؤقتاً، ثم أرسل /link CODE هنا.\nاكتب /help لعرض الأوامر.");
-  if (input.command === "help") return reply(env, input.chatId, "🤖 أوامر Stock Pro:\n/start — بدء الاستخدام\n/help — المساعدة\n/link CODE — ربط الحساب\n/unlink — إلغاء الربط\n/account — حالة الربط\n/branches — فروع المتجر (للمدير)\n/products — قائمة المنتجات المسموح بها\n/stock — حالة الكميات والمخزون\n\nالمبيعات والفواتير والتقارير المالية لم تُفعّل بعد.");
+  if (input.command === "help") return reply(env, input.chatId, "🤖 أوامر Stock Pro:\n/start — بدء الاستخدام\n/help — المساعدة\n/link CODE — ربط الحساب\n/unlink — إلغاء الربط\n/account — حالة الربط\n/branches — الفروع (للمدير)\n/products — قائمة المنتجات\n/stock — حالة المخزون\n/inventory_file — ملف المخزون CSV\n/photo اسم_المنتج — إرسال صورة المنتج\n/sales_file — تقرير المبيعات CSV (للمدير فقط).");
   if (input.command === "link") return linkAccount(input, env);
   if (input.command === "unlink") return unlinkAccount(input, env);
   if (input.command === "account") return account(input, env);
+  if (input.command === "photo") {
+    try { return await photoCommand(input, env); }
+    catch (e) { console.error("Telegram photo:", e.message); return reply(env, input.chatId, "تعذّر إرسال صورة المنتج. تحقق من وجود صورة وصلاحية العرض."); }
+  }
+  if (input.command === "inventory_file") {
+    try { return await inventoryFileCommand(input, env); }
+    catch (e) { console.error("Telegram inventory file:", e.message); return reply(env, input.chatId, "تعذّر إعداد ملف المخزون. حاول مجدداً."); }
+  }
+  if (input.command === "sales_file") {
+    try { return await salesFileCommand(input, env); }
+    catch (e) { console.error("Telegram sales file:", e.message); return reply(env, input.chatId, "تعذّر إعداد تقرير المبيعات. حاول مجدداً."); }
+  }
   if (["branches", "products", "stock"].includes(input.command)) {
     try {
       return await (input.command === "branches" ? branchesCommand(input, env) : productsCommand(input, env, input.command));
