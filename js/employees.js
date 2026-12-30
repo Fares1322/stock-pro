@@ -10,10 +10,10 @@ const Employees = {
       ["viewSales","مشاهدة المبيعات"],["createSales","تسجيل البيع"],["manageSales","تعديل وحذف المبيعات"],["viewInvoices","عرض الفواتير"]
     ]},
     { title: "المشتريات والمصاريف", items: [
-      ["viewPurchases","مشاهدة المشتريات"],["managePurchases","إدارة المشتريات"],["inputPurchaseCost","إدخال تكلفة الشراء"],["viewExpenses","مشاهدة المصاريف"],["manageExpenses","إدارة المصاريف"]
+      ["viewPurchases","مشاهدة المشتريات"],["managePurchases","إدارة المشتريات"],["viewExpenses","مشاهدة المصاريف"],["manageExpenses","إدارة المصاريف"]
     ]},
-    { title: "التقارير والبيانات المالية", items: [
-      ["viewReports","عرض تقارير الفرع"],["viewPurchasePrice","عرض سعر الشراء"],["setPurchasePrice","إدخال سعر الشراء عند إضافة منتج"],["editPurchasePrice","تعديل سعر الشراء"],["viewInventoryCost","عرض تكلفة المخزون"],["viewFinancialReports","عرض التقارير المالية والأرباح"]
+    { title: "التقارير", items: [
+      ["viewReports","عرض تقارير الفرع"]
     ]}
   ],
   getPermissionKeys() { return this.permissionGroups.flatMap(g => g.items.map(x => x[0])); },

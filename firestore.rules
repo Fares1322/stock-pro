@@ -52,32 +52,24 @@ service cloud.firestore {
           allow update: if isOwner(ownerUid) || (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyPrice']) && (
             ((can(ownerUid, branchId, 'editProducts') || can(ownerUid, branchId, 'manageProducts'))
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sku', 'barcode', 'category', 'sellPrice', 'description', 'image', 'minStock', 'updatedAt']))
-            || ((can(ownerUid, branchId, 'editProducts') || can(ownerUid, branchId, 'manageProducts')) && can(ownerUid, branchId, 'editPurchasePrice')
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sku', 'barcode', 'category', 'sellPrice', 'description', 'image', 'minStock', 'buyPrice', 'updatedAt']))
-            || (can(ownerUid, branchId, 'editPurchasePrice')
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['buyPrice', 'updatedAt']))
             || (can(ownerUid, branchId, 'adjustStock')
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'updatedAt']))
             || (can(ownerUid, branchId, 'createSales')
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'updatedAt']))
             || (can(ownerUid, branchId, 'managePurchases')
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'buyPrice', 'lastPurchaseId', 'updatedAt'])
-              && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyPrice'])
-                || can(ownerUid, branchId, 'inputPurchaseCost')))));
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'lastPurchaseId', 'updatedAt']))));
         }
                 match /productCosts/{docId} {
-          allow read: if can(ownerUid, branchId, 'viewPurchasePrice') || can(ownerUid, branchId, 'viewInventoryCost') || can(ownerUid, branchId, 'viewFinancialReports');
-          allow write: if can(ownerUid, branchId, 'setPurchasePrice') || can(ownerUid, branchId, 'editPurchasePrice');
+          // Purchase costs are strictly manager-only, regardless of worker permissions.
+          allow read, write: if isOwner(ownerUid);
         }
         match /saleCosts/{docId} {
-          allow read: if can(ownerUid, branchId, 'viewPurchasePrice') || can(ownerUid, branchId, 'viewInventoryCost') || can(ownerUid, branchId, 'viewFinancialReports');
-          // Only the shop owner performs legacy migration and financial corrections.
-          allow create, update, delete: if isOwner(ownerUid);
+          // Profit and cost breakdowns are strictly manager-only.
+          allow read, write: if isOwner(ownerUid);
         }
         match /purchaseCosts/{docId} {
-          allow read: if can(ownerUid, branchId, 'viewPurchasePrice') || can(ownerUid, branchId, 'viewInventoryCost') || can(ownerUid, branchId, 'viewFinancialReports');
-          allow create: if can(ownerUid, branchId, 'managePurchases') && can(ownerUid, branchId, 'inputPurchaseCost');
-          allow update, delete: if isOwner(ownerUid);
+          // Purchase invoices and their costs are strictly manager-only.
+          allow read, write: if isOwner(ownerUid);
         }
         match /sales/{docId} {
           allow read: if (can(ownerUid, branchId, 'viewSales') || can(ownerUid, branchId, 'createSales') || can(ownerUid, branchId, 'manageSales') || can(ownerUid, branchId, 'viewInvoices') || can(ownerUid, branchId, 'viewReports')) && (isOwner(ownerUid) || resource == null || !resource.data.keys().hasAny(['cost', 'profit']));
