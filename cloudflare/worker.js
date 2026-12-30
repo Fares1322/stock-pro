@@ -4,7 +4,7 @@
  */
 const PROJECT_ID = "smart-shop-manager-91f19";
 const FIREBASE_API_KEY = "AIzaSyBbz62UoHjbHUXhUHE0BhfU80zgmvtjjRY";
-const ORIGINS = new Set(["https://stock-pro-95g.pages.dev", "https://fares1322.github.io"]);
+const ORIGINS = new Set(["https://stock-pro-95g.pages.dev", "https://8d32e59e.stock-pro-95g.pages.dev", "https://fares1322.github.io"]);
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_TTL = 5 * 60 * 1000;
 let oauthToken = "";
