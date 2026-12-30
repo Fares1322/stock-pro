@@ -307,11 +307,8 @@ async function makePdf(env, title, subtitle, headers, rows) {
     <table><thead><tr>${headers.map(h=>"<th>"+htmlEscape(h)+"</th>").join("")}</tr></thead><tbody>${tableRows}</tbody></table>
     <footer>تم إنشاء هذا التقرير بواسطة Stock Pro</footer>
     </body></html>`;
-  const result = await env.BROWSER.quickAction("pdf", {
-    html,
-    pdfOptions: { format: "A4", printBackground: true, preferCSSPageSize: true,
-      margin: { top:"15mm", bottom:"15mm", left:"12mm", right:"12mm" } }
-  });
+  // Keep the Browser Run payload minimal; page size and margins are defined in the HTML @page CSS.
+  const result = await env.BROWSER.quickAction("pdf", { html });
   if (!result) throw new Error("pdf_render_empty_response");
   if (typeof result.ok !== "boolean" || typeof result.arrayBuffer !== "function")
     throw new Error("pdf_render_unexpected_response");
