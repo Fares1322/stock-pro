@@ -12,6 +12,76 @@ const Finance = {
   debts: [],
   cash: [],
   payments: [],
+  workerDebts: [],
+  workerPayments: [],
+  async loadWorker() {
+    if (Auth.role !== "worker" || !Auth.branchId) return;
+    try {
+      const [debtsSnap, paymentsSnap] = await Promise.all([
+        this.branchRef(Auth.branchId, "customerDebts").get(),
+        this.branchRef(Auth.branchId, "debtPayments").orderBy("date", "desc").limit(200).get()
+      ]);
+      this.workerDebts = debtsSnap.docs.map(d => ({id:d.id,...d.data()}))
+        .filter(d => Number(d.remainingAmount) > 0)
+        .sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
+      this.workerPayments = paymentsSnap.docs.map(d=>({id:d.id,...d.data()}));
+      this.renderWorker();
+    } catch (e) { UI.toast(Auth.mapError(e), "error"); }
+  },
+  async payWorkerDebt(id) {
+    if (Auth.role !== "worker") return UI.toast("التسديد متاح للعامل فقط", "error");
+    const debt = (this.workerDebts || []).find(x=>x.id===id);
+    if (!debt) return UI.toast("الدين غير موجود أو تم تسديده", "error");
+    const field = document.getElementById("worker-payment-" + id);
+    const amount = Number(field?.value);
+    const remain = Number(debt.remainingAmount)||0;
+    if (!Number.isFinite(amount) || amount<=0 || amount>remain) return UI.toast("أدخل مبلغاً صحيحاً لا يتجاوز المتبقي", "error");
+    try {
+      const debtRef = this.branchRef(Auth.branchId, "customerDebts").doc(id);
+      const paymentRef = this.branchRef(Auth.branchId, "debtPayments").doc();
+      const now = new Date().toISOString();
+      let left = 0;
+      await db.runTransaction(async tx => {
+        const snap = await tx.get(debtRef);
+        if (!snap.exists) throw new Error("الدين غير موجود أو تم تسديده");
+        const d = snap.data();
+        const current = Number(d.remainingAmount)||0;
+        if (amount>current || current<=0 || d.workerUid!==Auth.currentUser.uid) throw new Error("تعذّر تحديث الدين؛ حدّث القائمة وحاول مجدداً");
+        left = Math.max(0,current-amount);
+        const paid = (Number(d.paidAmount)||0)+amount;
+        tx.update(debtRef,{
+          paidAmount:paid, remainingAmount:left, status:left===0?"paid":"partial",
+          updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+        });
+        tx.set(paymentRef,{
+          debtId:id, customerName:d.customerName||"", amount, remainingAfter:left,
+          branchId:Auth.branchId, workerUid:Auth.currentUser.uid,
+          workerName:Auth.profile?.employeeName||Auth.currentUser.email||"عامل",
+          date:now, createdAt:firebase.firestore.FieldValue.serverTimestamp(),
+          status:left===0?"paid_full":"partial"
+        });
+      });
+      UI.toast(left===0?"تم تسديد الدين بالكامل":"تم تسجيل دفعة السداد", "success");
+      if (typeof TelegramAlert !== "undefined") {
+        await TelegramAlert.send({branchId:Auth.branchId,action:"تسديد دين",details:(debt.customerName||"زبون")+" · "+UI.money(amount)+" · المتبقي: "+UI.money(left)});
+      }
+      await this.loadWorker();
+    } catch (err) { UI.toast(Auth.mapError(err), "error"); }
+  },
+  renderWorker() {
+    const debts = this.workerDebts || [];
+    const total = debts.reduce((s,d)=>s+(Number(d.remainingAmount)||0),0);
+    const count = new Set(debts.map(d=>String(d.customerName||"").trim().toLocaleLowerCase()).filter(Boolean)).size;
+    const totalEl=document.getElementById("worker-debt-total");
+    const countEl=document.getElementById("worker-debtor-count");
+    if(totalEl) totalEl.textContent=UI.money(total);
+    if(countEl) countEl.textContent=count.toLocaleString("ar-DZ");
+    const host=document.getElementById("worker-debts-list");
+    if(!host) return;
+    host.innerHTML=debts.length?'<div class="table-wrap"><table><thead><tr><th>الزبون</th><th>أصل الدين</th><th>المسدّد</th><th>المتبقي</th><th>تسجيل سداد</th></tr></thead><tbody>'+
+      debts.map(d=>'<tr><td>'+UI.esc(d.customerName||"—")+'</td><td>'+UI.money(d.originalAmount)+'</td><td>'+UI.money(d.paidAmount||0)+'</td><td>'+UI.money(d.remainingAmount)+'</td><td><div class="debt-payment-control"><input id="worker-payment-'+UI.esc(d.id)+'" type="number" min="0.01" max="'+Number(d.remainingAmount)+'" step="0.01" placeholder="مبلغ السداد" style="width:120px"><button class="btn btn-sm btn-primary" type="button" data-debt-id="'+UI.esc(d.id)+'" onclick="Finance.payWorkerDebt(this.dataset.debtId)">تأكيد</button></div></td></tr>').join("")+
+      '</tbody></table></div>':UI.emptyState("لا توجد ديون متبقية","🤝");
+  },
   async load() {
     if (Auth.role !== "manager") return;
     try {
@@ -60,9 +130,11 @@ const Finance = {
       };
       const ref = await this.branchRef(Auth.branchId, "customerDebts").add(payload);
       e.target.reset();
-      UI.toast("تم تسجيل الدين وإبلاغ المدير", "success");
+      UI.toast("تم تسجيل الدين بنجاح", "success");
+      await this.loadWorker();
       if (typeof TelegramAlert !== "undefined") {
-        await TelegramAlert.send({ branchId:Auth.branchId, action:"تسجيل دين جديد", debtId:ref.id });
+        try { await TelegramAlert.send({ branchId:Auth.branchId, action:"تسجيل دين جديد", debtId:ref.id }); }
+        catch (notifyError) { console.warn("Debt notification failed", notifyError); }
       }
     } catch (err) { UI.toast(Auth.mapError(err), "error"); }
   },

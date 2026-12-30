@@ -93,6 +93,34 @@ service cloud.firestore {
             && request.resource.data.actorRole == 'worker');
           allow update, delete: if isOwner(ownerUid);
         }
+        match /customerDebts/{debtId} {
+          allow read: if isOwner(ownerUid) || isWorker(ownerUid, branchId);
+          allow create: if isWorker(ownerUid, branchId)
+            && request.resource.data.workerUid == request.auth.uid
+            && request.resource.data.branchId == branchId
+            && request.resource.data.remainingAmount is number
+            && request.resource.data.remainingAmount > 0;
+          allow update: if isWorker(ownerUid, branchId)
+            && resource.data.workerUid == request.auth.uid
+            && request.resource.data.workerUid == resource.data.workerUid
+            && request.resource.data.branchId == branchId
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['paidAmount', 'remainingAmount', 'status', 'updatedAt'])
+            && request.resource.data.paidAmount >= resource.data.paidAmount
+            && request.resource.data.remainingAmount >= 0
+            && request.resource.data.remainingAmount < resource.data.remainingAmount;
+          allow delete: if isOwner(ownerUid);
+        }
+        match /debtPayments/{paymentId} {
+          allow read: if isOwner(ownerUid) || isWorker(ownerUid, branchId);
+          allow create: if isWorker(ownerUid, branchId)
+            && request.resource.data.workerUid == request.auth.uid
+            && request.resource.data.branchId == branchId
+            && request.resource.data.debtId is string
+            && request.resource.data.amount is number
+            && request.resource.data.amount > 0;
+          allow update, delete: if isOwner(ownerUid);
+        }
         // Other branch collections (invoice/archive/stock logs) are owner-only by default.
         match /{otherCollection}/{docId} {
           allow read, write: if isOwner(ownerUid);
