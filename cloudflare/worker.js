@@ -696,13 +696,13 @@ async function syncTelegramCommands(env) {
 }
 async function askCommand(input,env) {
   const question=String(input.argument||"").toLocaleLowerCase("ar");
-  if(!question) return reply(env,input.chatId,"اكتب سؤالك بعد الأمر، مثال:\\n/ask ما المنتجات التي قاربت على النفاد؟");
+  if(!question) return reply(env,input.chatId,"اكتب سؤالك بعد الأمر، مثال:\n/ask ما المنتجات التي قاربت على النفاد؟");
   if(/مخزون|نفد|نافد|منخفض|تزويد|كمية|كميات/.test(question)) return lowStockCommand(input,env);
   if(/اليوم|يومية|نهار اليوم/.test(question)) return salesSummaryCommand(input,env,"daily");
   if(/الشهر|شهري|هذا الشهر/.test(question)) return salesSummaryCommand(input,env,"monthly");
   if(/فرع|الفروع|أداء/.test(question)) return performanceCommand(input,env);
   if(/أكثر|الاكثر|مبيع|تحليل|نصيحة|نصائح|أفضل منتج/.test(question)) return insightsCommand(input,env);
-  return reply(env,input.chatId,"أستطيع تحليل بيانات متجرك. جرّب:\\n• ما المنتجات المنخفضة؟\\n• كم مبيعات اليوم؟\\n• كم مبيعات هذا الشهر؟\\n• ما أفضل فرع؟\\n• ما المنتجات الأكثر مبيعاً؟");
+  return reply(env,input.chatId,"أستطيع تحليل بيانات متجرك. جرّب:\n• ما المنتجات المنخفضة؟\n• كم مبيعات اليوم؟\n• كم مبيعات هذا الشهر؟\n• ما أفضل فرع؟\n• ما المنتجات الأكثر مبيعاً؟");
 }
 function helpMessage() {
   return "🤖 أوامر Stock Pro | المساعد الذكي:\n/start — بدء الاستخدام\n/help — قائمة الأوامر\n/link CODE — ربط الحساب\n/unlink — إلغاء الربط\n/account — حالة الربط\n/products — المنتجات حسب الفروع\n/stock — حالة المخزون\n/lowstock — المنتجات المنخفضة\n/inventory_pdf — تقرير المخزون PDF\n/sales_pdf — تقرير المبيعات PDF (المدير)\n/daily — ملخص مبيعات اليوم (المدير)\n/monthly — ملخص مبيعات الشهر (المدير)\n/performance — أداء الفروع (المدير)\n/insights — تحليل ذكي للمتجر (المدير)\n/ask سؤالك — اسأل المساعد\n/branches — قائمة الفروع (المدير).";
