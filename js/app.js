@@ -209,7 +209,7 @@ const App = {
       // reached only after opening a branch, never from the manager sidebar.
       document.querySelectorAll("button[data-page]").forEach(btn => {
         const page = btn.getAttribute("data-page");
-        btn.style.display = ["dashboard", "branches", "branch-create", "settings", "manager-sales-reports", "manager-archive"].includes(page) ? "" : "none";
+        btn.style.display = ["dashboard", "branches", "branch-create", "settings", "manager-sales-reports", "manager-archive", "finance"].includes(page) ? "" : "none";
       });
       document.querySelectorAll(".manager-return-btn").forEach(el => el.style.display = "");
     }
@@ -254,7 +254,7 @@ const App = {
       const allowed = ({ products: Auth.permissions.viewProducts || Auth.permissions.createProducts || Auth.permissions.editProducts || Auth.permissions.deleteProducts || Auth.permissions.adjustStock || Auth.permissions.manageProducts, sales: Auth.permissions.viewSales || Auth.permissions.createSales || Auth.permissions.manageSales, purchases: Auth.permissions.viewPurchases || Auth.permissions.managePurchases, expenses: Auth.permissions.viewExpenses || Auth.permissions.manageExpenses, reports: Auth.permissions.viewReports || Auth.permissions.viewFinancialReports, branches: false, settings: true, "manager-sales-reports": false, dashboard: false, alerts: Auth.permissions.viewProducts || Auth.permissions.manageProducts, archive: Auth.permissions.viewInvoices || Auth.permissions.viewSales || Auth.permissions.manageSales })[name];
       if (!allowed) { UI.toast("ليس لديك صلاحية لفتح هذه الصفحة", "error"); return; }
     } else {
-      const managerPages = ["dashboard", "branches", "branch-create", "settings", "manager-sales-reports", "manager-archive"];
+      const managerPages = ["dashboard", "branches", "branch-create", "settings", "manager-sales-reports", "manager-archive", "finance"];
       const branchPages = ["products", "alerts", "sales", "archive", "purchases", "expenses", "reports"];
       if (!managerPages.includes(name) && !branchPages.includes(name)) return;
       if (branchPages.includes(name) && !Branches.activeId) {
@@ -281,6 +281,7 @@ const App = {
       settings: "settings",
       "manager-sales-reports": "reports",
       "manager-archive": "invoiceArchive",
+      finance: "الصندوق والديون",
     };
     const titleEl = document.getElementById("page-title");
     if (titleEl) titleEl.textContent = t(titles[name] || name);
@@ -302,6 +303,7 @@ const App = {
     if (name === "branch-create") await Branches.loadCreatePage();
     if (name === "manager-sales-reports") await ManagerSalesReports.load();
     if (name === "manager-archive") await ManagerArchive.load();
+    if (name === "finance") await Finance.load();
     if (name === "settings") this.loadSettings();
     applyTranslations();
   },
