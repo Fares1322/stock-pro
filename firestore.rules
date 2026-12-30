@@ -80,7 +80,7 @@ service cloud.firestore {
           allow update, delete: if isOwner(ownerUid);
         }
         match /sales/{docId} {
-          allow read: if (can(ownerUid, branchId, 'viewSales') || can(ownerUid, branchId, 'createSales') || can(ownerUid, branchId, 'manageSales') || can(ownerUid, branchId, 'viewInvoices') || can(ownerUid, branchId, 'viewReports')) && (isOwner(ownerUid) || !resource.data.keys().hasAny(['cost', 'profit']));
+          allow read: if (can(ownerUid, branchId, 'viewSales') || can(ownerUid, branchId, 'createSales') || can(ownerUid, branchId, 'manageSales') || can(ownerUid, branchId, 'viewInvoices') || can(ownerUid, branchId, 'viewReports')) && (isOwner(ownerUid) || resource == null || !resource.data.keys().hasAny(['cost', 'profit']));
           allow create: if can(ownerUid, branchId, 'createSales') && !request.resource.data.keys().hasAny(['cost', 'profit']);
           allow update, delete: if can(ownerUid, branchId, 'manageSales');
         }
