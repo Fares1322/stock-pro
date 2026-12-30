@@ -313,7 +313,20 @@ async function makePdf(env, title, subtitle, headers, rows) {
       footerTemplate: '<div style="width:100%;font-size:9px;text-align:center;color:#667085;padding:0 15mm"><span class="pageNumber"></span> / <span class="totalPages"></span></div>',
       margin: { top:"15mm", bottom:"18mm", left:"15mm", right:"15mm" } }
   });
-  if (!result || !result.ok) throw new Error("pdf_render_failed");
+  if (!result) throw new Error("pdf_render_empty_response");
+  if (typeof result.ok !== "boolean" || typeof result.arrayBuffer !== "function")
+    throw new Error("pdf_render_unexpected_response");
+  if (!result.ok) {
+    const detail = await result.text().catch(() => "");
+    console.error("Browser Run PDF error", result.status, detail.slice(0, 1200));
+    throw new Error("pdf_render_http_" + result.status);
+  }
+  const contentType = result.headers && result.headers.get("content-type") || "";
+  if (contentType && !contentType.toLowerCase().includes("application/pdf")) {
+    const detail = await result.text().catch(() => "");
+    console.error("Browser Run returned non-PDF", contentType, detail.slice(0, 1200));
+    throw new Error("pdf_render_not_pdf");
+  }
   const bytes = new Uint8Array(await result.arrayBuffer());
   if (bytes.length < 500 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46)
     throw new Error("invalid_pdf_output");
@@ -596,11 +609,11 @@ async function handleUpdate(update, env) {
   }
   if (input.command === "inventory_pdf") {
     try { return await inventoryPdfCommand(input, env); }
-    catch (e) { console.error("Telegram inventory PDF:", e.message); return reply(env, input.chatId, "تعذّر إنشاء PDF المخزون. حاول مجدداً."); }
+    catch (e) { console.error("Telegram inventory PDF:", e.stack || e.message); return reply(env, input.chatId, "تعذّر إنشاء PDF المخزون (" + String(e.message || "unknown").slice(0,80) + ")."); }
   }
   if (input.command === "sales_pdf") {
     try { return await salesPdfCommand(input, env); }
-    catch (e) { console.error("Telegram sales PDF:", e.message); return reply(env, input.chatId, "تعذّر إنشاء PDF المبيعات. حاول مجدداً."); }
+    catch (e) { console.error("Telegram sales PDF:", e.stack || e.message); return reply(env, input.chatId, "تعذّر إنشاء PDF المبيعات (" + String(e.message || "unknown").slice(0,80) + ")."); }
   }
   if (["branches", "products", "stock"].includes(input.command)) {
     try {
