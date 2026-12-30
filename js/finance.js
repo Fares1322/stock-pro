@@ -1,4 +1,4 @@
-/* Stock Pro Finance: manager-only cash and customer receivables ledger. */
+/* Stock Pro Finance: worker debt registration and manager oversight. */
 const Finance = {
   ref(name) {
     if (Auth.role !== "manager" || !Auth.uid()) throw new Error("الإدارة المالية للمدير فقط");
@@ -19,6 +19,7 @@ const Finance = {
   debts: [], cash: [],
   async addDebt(e) {
     e.preventDefault();
+    if (Auth.role !== "worker") return UI.toast("تسجيل الديون متاح للعامل فقط", "error");
     const name = document.getElementById("finance-debtor").value.trim();
     const amount = Number(document.getElementById("finance-debt-amount").value);
     const note = document.getElementById("finance-debt-note").value.trim();
