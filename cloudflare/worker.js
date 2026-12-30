@@ -302,33 +302,60 @@ async function sendTelegramFile(env, method, chatId, filename, content, mimeType
 function htmlEscape(value) {
   return String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 }
-async function makePdf(env, title, subtitle, headers, rows) {
+function formatLocalDate(value, withTime = true) {
+  const date = value instanceof Date ? value : new Date(value || "");
+  if (!Number.isFinite(date.getTime())) return "—";
+  return date.toLocaleString("ar-DZ", {
+    timeZone: "Africa/Algiers",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {})
+  });
+}
+function money(value) {
+  return (Number(value) || 0).toLocaleString("ar-DZ") + " دج";
+}
+async function makePdf(env, title, subtitle, headers, rows, summary = []) {
   if (!env.BROWSER || typeof env.BROWSER.quickAction !== "function")
     throw new Error("browser_binding_missing");
-  const tableRows = rows.map(row => "<tr>" + row.map(value => "<td>" + htmlEscape(value) + "</td>").join("") + "</tr>").join("");
+  const tableRows = rows.map((row, index) => "<tr>" +
+    row.map(value => "<td>" + htmlEscape(value) + "</td>").join("") + "</tr>").join("");
+  const cards = summary.map(item =>
+    '<section class="stat"><div class="stat-label">' + htmlEscape(item.label) +
+    '</div><div class="stat-value">' + htmlEscape(item.value) + '</div></section>'
+  ).join("");
+  const generatedAt = formatLocalDate(new Date());
   const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
     <style>
-      @page{size:A4;margin:15mm}
+      @page{size:A4;margin:14mm 13mm 17mm;@bottom-center{content:"Stock Pro  •  صفحة " counter(page) " من " counter(pages);font:9px Tahoma,Arial;color:#8992a3}}
       *{box-sizing:border-box}
-      body{font-family:"Noto Naskh Arabic","Noto Sans Arabic",Tahoma,Arial,sans-serif;direction:rtl;text-align:right;color:#172033;margin:0}
-      header{border-bottom:4px solid #c49a42;padding:0 0 14px;margin-bottom:20px}
-      h1{font-size:25px;color:#132b46;margin:0 0 5px}
-      .sub{font-size:12px;color:#667085}
-      .meta{margin:12px 0 18px;color:#475467;font-size:12px}
-      table{width:100%;border-collapse:collapse;font-size:11px}
+      body{font-family:"Noto Naskh Arabic","Noto Sans Arabic",Tahoma,Arial,sans-serif;direction:rtl;text-align:right;color:#182334;margin:0;font-size:11px}
+      .brand{display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid #c49a42;padding:0 0 12px;margin-bottom:15px}
+      .brand-name{font-size:12px;font-weight:700;color:#c49a42;letter-spacing:.4px}
+      h1{font-size:23px;color:#132b46;margin:3px 0 4px}
+      .sub{font-size:11px;color:#667085}
+      .meta{margin:0 0 15px;color:#667085;font-size:10px}
+      .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 16px}
+      .stat{border:1px solid #e2e7ef;border-top:3px solid #c49a42;border-radius:7px;padding:9px 8px;background:#f8fafc;break-inside:avoid}
+      .stat-label{font-size:9px;color:#667085;margin-bottom:5px}
+      .stat-value{font-size:13px;font-weight:700;color:#132b46}
+      table{width:100%;border-collapse:collapse;table-layout:auto;font-size:10px}
       thead{display:table-header-group}
       tr{break-inside:avoid;page-break-inside:avoid}
       th{background:#132b46;color:#fff;font-weight:700}
-      th,td{border:1px solid #d8dee8;padding:8px;text-align:right;vertical-align:top}
-      tbody tr:nth-child(even){background:#f5f7fa}
-      footer{margin-top:22px;border-top:1px solid #d8dee8;padding-top:10px;text-align:center;color:#667085;font-size:10px}
+      th,td{border:1px solid #d8dee8;padding:7px 6px;text-align:right;vertical-align:middle;overflow-wrap:anywhere}
+      tbody tr:nth-child(even){background:#f3f6fa}
+      tbody tr:nth-child(odd){background:#fff}
+      .empty{color:#98a2b3}
+      .endnote{margin-top:16px;padding:10px 12px;background:#f8fafc;border-right:3px solid #c49a42;color:#475467;font-size:10px;break-inside:avoid}
+      footer{margin-top:18px;border-top:1px solid #d8dee8;padding-top:8px;text-align:center;color:#8992a3;font-size:9px}
     </style></head><body>
-    <header><h1>Stock Pro | ${htmlEscape(title)}</h1><div class="sub">نظام إدارة المحلات والمخزون</div></header>
-    <div class="meta">${htmlEscape(subtitle)} · تاريخ الإنشاء: ${new Date().toLocaleString("ar-DZ")}</div>
+    <div class="brand"><div><div class="brand-name">STOCK PRO</div><h1>${htmlEscape(title)}</h1><div class="sub">نظام إدارة المحلات والمخزون</div></div><div class="brand-name">تقرير رسمي</div></div>
+    <div class="meta">${htmlEscape(subtitle)} · تاريخ الإنشاء: ${htmlEscape(generatedAt)}</div>
+    ${cards ? '<div class="stats">' + cards + '</div>' : ''}
     <table><thead><tr>${headers.map(h=>"<th>"+htmlEscape(h)+"</th>").join("")}</tr></thead><tbody>${tableRows}</tbody></table>
-    <footer>تم إنشاء هذا التقرير بواسطة Stock Pro</footer>
+    <div class="endnote">تم إنشاء هذا التقرير تلقائياً بواسطة Stock Pro. الأرقام معروضة بالدينار الجزائري.</div>
+    <footer>Stock Pro — إدارة أكثر وضوحاً لمتجرك</footer>
     </body></html>`;
-  // Keep the Browser Run payload minimal; page size and margins are defined in the HTML @page CSS.
   const result = await env.BROWSER.quickAction("pdf", { html });
   if (!result) throw new Error("pdf_render_empty_response");
   if (typeof result.ok !== "boolean" || typeof result.arrayBuffer !== "function")
@@ -558,40 +585,64 @@ async function inventoryPdfCommand(input, env) {
     return reply(env, input.chatId, "🔒 ليس لديك صلاحية عرض المنتجات والمخزون.");
   const branches = await scopedBranches(who, env);
   const rows = [];
+  let totalQty = 0, lowCount = 0, outCount = 0;
   for (const branch of branches) {
     const docs = await listDocs(env, "users/" + who.ownerUid + "/branches/" + branch.id + "/products");
     for (const doc of docs) {
       const p = decodeFields(doc.fields || {});
       const qty = Number(p.quantity) || 0;
       const min = Number.isFinite(Number(p.minStock)) ? Number(p.minStock) : 5;
-      rows.push([branch.name, p.name || docId(doc), qty, min, qty <= 0 ? "نفد المخزون" : qty <= min ? "مخزون منخفض" : "متوفر"]);
+      totalQty += qty;
+      if (qty <= 0) outCount++; else if (qty <= min) lowCount++;
+      rows.push([branch.name, p.name || docId(doc), qty.toLocaleString("ar-DZ"), min.toLocaleString("ar-DZ"),
+        qty <= 0 ? "نفد المخزون" : qty <= min ? "مخزون منخفض" : "متوفر"]);
     }
   }
   if (!rows.length) return reply(env, input.chatId, "لا توجد منتجات لإعداد التقرير.");
-  const pdf = await makePdf(env, "تقرير المخزون", "تقرير حسب الفروع · " + rows.length + " منتج", ["الفرع","المنتج","الكمية","الحد الأدنى","الحالة"], rows);
-  return sendTelegramFile(env, "sendDocument", input.chatId, "StockPro-Inventory-" + new Date().toISOString().slice(0,10) + ".pdf",
+  rows.sort((a,b) => String(a[0]).localeCompare(String(b[0]), "ar") || String(a[1]).localeCompare(String(b[1]), "ar"));
+  const summary = [
+    { label: "إجمالي المنتجات", value: rows.length.toLocaleString("ar-DZ") },
+    { label: "إجمالي القطع", value: totalQty.toLocaleString("ar-DZ") },
+    { label: "مخزون منخفض", value: lowCount.toLocaleString("ar-DZ") },
+    { label: "نفد المخزون", value: outCount.toLocaleString("ar-DZ") }
+  ];
+  const pdf = await makePdf(env, "تقرير المخزون", "تقرير حسب الفروع · " + rows.length + " منتج", ["الفرع","المنتج","الكمية","الحد الأدنى","الحالة"], rows, summary);
+  return sendTelegramFile(env, "sendDocument", input.chatId, "StockPro-Inventory-" + localDateKey(new Date()) + ".pdf",
     pdf, "application/pdf", "📦 تقرير المخزون حسب الفروع");
 }
 async function salesPdfCommand(input, env) {
   const who = await linkedIdentity(input, env);
   if (who.role !== "manager") return reply(env, input.chatId, "🔒 تقرير المبيعات متاح للمدير فقط.");
   const branches = await scopedBranches(who, env);
-  const rows = [];
+  const records = [];
+  let totalSales = 0, totalUnits = 0;
   for (const branch of branches) {
     const docs = await listDocs(env, "users/" + who.ownerUid + "/branches/" + branch.id + "/sales");
     for (const doc of docs) {
       const s = decodeFields(doc.fields || {});
-      const units = Array.isArray(s.items) ? s.items.reduce((n, item) => n + (Number(item.quantity) || 0), 0) : 0;
-      rows.push([branch.name, s.invoiceNo || docId(doc), s.date || s.createdAt || "", s.workerName || s.createdByName || "", units, (Number(s.total) || 0).toLocaleString("ar-DZ") + " دج"]);
+      const units = Array.isArray(s.items) ? s.items.reduce((n, item) => n + Math.max(0, Number(item.quantity) || 0), 0) : 0;
+      const date = saleWhen(s);
+      const total = Number(s.total) || 0;
+      totalSales += total;
+      totalUnits += units;
+      records.push({ branch: branch.name, invoice: s.invoiceNo || docId(doc), date,
+        worker: s.workerName || s.createdByName || "—", units, total });
     }
   }
-  if (!rows.length) return reply(env, input.chatId, "لا توجد مبيعات لإعداد التقرير.");
-  rows.sort((a,b) => String(b[2]).localeCompare(String(a[2])));
-  const pdf = await makePdf(env, "تقرير المبيعات", "تقرير جميع الفروع · " + rows.length + " فاتورة", ["الفرع","رقم الفاتورة","التاريخ","العامل","القطع","إجمالي البيع"], rows);
-  return sendTelegramFile(env, "sendDocument", input.chatId, "StockPro-Sales-" + new Date().toISOString().slice(0,10) + ".pdf",
+  if (!records.length) return reply(env, input.chatId, "لا توجد مبيعات لإعداد التقرير.");
+  records.sort((a,b) => (b.date ? b.date.getTime() : 0) - (a.date ? a.date.getTime() : 0));
+  const rows = records.map(s => [s.branch, s.invoice, formatLocalDate(s.date), s.worker,
+    s.units.toLocaleString("ar-DZ"), money(s.total)]);
+  const summary = [
+    { label: "عدد الفواتير", value: records.length.toLocaleString("ar-DZ") },
+    { label: "القطع المباعة", value: totalUnits.toLocaleString("ar-DZ") },
+    { label: "إجمالي المبيعات", value: money(totalSales) },
+    { label: "متوسط الفاتورة", value: money(totalSales / records.length) }
+  ];
+  const pdf = await makePdf(env, "تقرير المبيعات", "جميع الفروع · " + records.length + " فاتورة", ["الفرع","رقم الفاتورة","التاريخ والوقت","العامل","القطع","إجمالي البيع"], rows, summary);
+  return sendTelegramFile(env, "sendDocument", input.chatId, "StockPro-Sales-" + localDateKey(new Date()) + ".pdf",
     pdf, "application/pdf", "📊 تقرير المبيعات — المدير فقط");
 }
-
 function localDateKey(value) {
   const d = value instanceof Date ? value : new Date(value || 0);
   if (!Number.isFinite(d.getTime())) return "";
