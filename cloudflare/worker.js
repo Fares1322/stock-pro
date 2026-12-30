@@ -235,7 +235,7 @@ async function notifyEvent(request, env) {
   return { ok: true, sent, recipients: recipients.size, stockAlerts };
 }
 
-async function status(request, env) {
+async async function status(request, env) {
   const uid = await requestUid(request);
   const who = await identity(env, uid);
   const telegramId = await linkStatus(env, uid);
