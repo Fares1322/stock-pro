@@ -82,6 +82,26 @@ const TelegramLink = {
     }
   },
 
+
+  async connect() {
+    const button = document.getElementById("telegram-link-generate");
+    if (button) button.disabled = true;
+    this.setStatus("جارٍ تجهيز الربط الآمن وفتح Telegram...", false);
+    try {
+      const data = await this.request("/api/telegram/link-code", "POST");
+      if (data.linked) {
+        this.setStatus("هذا الحساب مرتبط بالفعل بحساب Telegram.", false);
+        return;
+      }
+      const deepLink = "https://t.me/StockProDZ_Bot?start=" + encodeURIComponent(data.code);
+      this.setStatus("تم إنشاء رمز آمن. جارٍ فتح بوت Stock Pro لإكمال الربط...", false);
+      window.location.href = deepLink;
+    } catch (error) {
+      this.setStatus(error.message, true);
+      if (button) button.disabled = false;
+    }
+  },
+
   async copyCode() {
     const code = document.getElementById("telegram-link-code")?.textContent || "";
     if (!code) return;

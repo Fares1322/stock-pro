@@ -380,11 +380,11 @@
             </form>
           <div class="card" id="telegram-link-card">
             <h3>ربط Telegram</h3>
-            <p class="muted">اربط حسابك في Stock Pro لاستقبال خدمات البوت. رمز الربط مؤقت ويُستخدم مرة واحدة.</p>
+            <p class="muted">اربط حسابك في Stock Pro لاستقبال التنبيهات واستخدام خدمات المساعد الذكي.</p>
             <p id="telegram-link-status" aria-live="polite">جارٍ التحقق من حالة الربط...</p>
-            <button class="btn btn-primary" id="telegram-link-generate" type="button" onclick="TelegramLink.generate()">إنشاء رمز ربط</button>
+            <button class="btn btn-primary" id="telegram-link-generate" type="button" onclick="TelegramLink.connect()">ربط الآن مع Telegram</button>
             <div id="telegram-link-code-wrap" style="display:none;margin-top:1rem">
-              <p>أرسل هذا الأمر إلى <a href="https://t.me/StockProDZ_Bot" target="_blank" rel="noopener">بوت Stock Pro</a>:</p>
+              <p>إذا لم يفتح التطبيق تلقائياً، يمكنك استخدام الرمز يدوياً مع <a href="https://t.me/StockProDZ_Bot" target="_blank" rel="noopener">بوت Stock Pro</a>:</p>
               <div class="toolbar toolbar-wrap">
                 <strong id="telegram-link-code" style="font-size:1.4rem;letter-spacing:.12em;direction:ltr;user-select:all"></strong>
                 <button class="btn btn-outline btn-sm" type="button" onclick="TelegramLink.copyCode()">نسخ الرمز</button>
