@@ -663,6 +663,38 @@ async function salesSummaryCommand(input, env, period) {
   } else lines.push("", "لا توجد مبيعات مسجلة في هذه الفترة.");
   return reply(env, input.chatId, lines.join("\n"));
 }
+async function invoicesCommand(input, env) {
+  const who = await linkedIdentity(input, env);
+  if (who.role !== "manager") return reply(env, input.chatId, "🔒 أرشيف الفواتير متاح للمدير فقط.");
+  const branches = await scopedBranches(who, env);
+  const invoices = [];
+  for (const branch of branches) {
+    const docs = await listDocs(env, "users/" + who.ownerUid + "/branches/" + branch.id + "/sales");
+    for (const doc of docs) {
+      const sale = decodeFields(doc.fields || {});
+      const rawDate = sale.date || sale.createdAt || "";
+      const date = new Date(rawDate);
+      invoices.push({
+        invoiceNo: String(sale.invoiceNo || docId(doc)),
+        date: Number.isFinite(date.getTime()) ? date : null,
+        total: Number(sale.total) || 0,
+        worker: String(sale.workerName || "—"),
+        branch: branch.name,
+        units: saleUnits(sale)
+      });
+    }
+  }
+  invoices.sort((a,b) => (b.date ? b.date.getTime() : 0) - (a.date ? a.date.getTime() : 0));
+  if (!invoices.length) return reply(env, input.chatId, "لا توجد فواتير مسجلة حالياً.");
+  const shown = invoices.slice(0, 12);
+  const lines = shown.map((s,i) => {
+    const date = s.date ? s.date.toLocaleString("ar-DZ", { timeZone: "Africa/Algiers", dateStyle: "short", timeStyle: "short" }) : "—";
+    return (i+1) + ". " + s.invoiceNo + "\\n" + "🏬 " + s.branch + " · 👤 " + s.worker + "\\n" +
+      "📅 " + date + " · 📦 " + s.units + " قطعة · 💰 " + s.total.toLocaleString("ar-DZ") + " دج";
+  });
+  return reply(env, input.chatId, "🧾 أحدث الفواتير (" + invoices.length + " إجمالاً)\\n\\n" + lines.join("\\n\\n") +
+    (invoices.length > shown.length ? "\\n\\n… لعرض تقرير كامل استخدم /sales_pdf." : ""));
+}
 async function performanceCommand(input, env) {
   const who = await linkedIdentity(input, env);
   if (who.role !== "manager") return reply(env, input.chatId, "🔒 أداء الفروع متاح للمدير فقط.");
@@ -710,7 +742,7 @@ async function syncTelegramCommands(env) {
     ["branches","فروع المتجر (المدير)"],["products","قائمة المنتجات"],["stock","حالة المخزون"],
     ["lowstock","المنتجات المنخفضة"],["inventory_pdf","تقرير المخزون PDF"],
     ["sales_pdf","تقرير المبيعات PDF (المدير)"],["daily","ملخص مبيعات اليوم (المدير)"],
-    ["monthly","ملخص مبيعات الشهر (المدير)"],["performance","أداء الفروع (المدير)"],
+    ["monthly","ملخص مبيعات الشهر (المدير)"],["invoices","أحدث الفواتير (المدير)"],["performance","أداء الفروع (المدير)"],
     ["insights","تحليل بيانات المتجر (المدير)"],["ask","اسأل مساعد Stock Pro"]
   ].map(([command,description])=>({command,description}));
   await sendTelegram(env,"setMyCommands",{commands});
@@ -757,6 +789,10 @@ async function handleUpdate(update, env) {
     try { return await salesSummaryCommand(input,env,input.command); }
     catch (e) { console.error("Telegram sales summary:",e.message); return reply(env,input.chatId,e.message==="manager_only"?"🔒 هذا الأمر متاح للمدير فقط.":"تعذّر إعداد الملخص."); }
   }
+  if (input.command === "invoices") {
+    try { return await invoicesCommand(input,env); }
+    catch (e) { console.error("Telegram invoices:",e.message); return reply(env,input.chatId,e.message==="manager_only"?"🔒 أرشيف الفواتير متاح للمدير فقط.":"تعذّر جلب أرشيف الفواتير."); }
+  }
   if (input.command === "performance") {
     try { return await performanceCommand(input,env); }
     catch (e) { console.error("Telegram performance:",e.message); return reply(env,input.chatId,e.message==="manager_only"?"🔒 هذا الأمر متاح للمدير فقط.":"تعذّر إعداد تقرير الأداء."); }
@@ -788,7 +824,7 @@ async function handleUpdate(update, env) {
     }
   }
   const later = "هذا الأمر لم يُفعّل بعد. سيتم تفعيله بعد استكمال اختبارات الصلاحيات.";
-  if (["sales", "invoices", "reports", "alerts", "settings"].includes(input.command))
+  if (["sales", "reports", "alerts", "settings"].includes(input.command))
     return reply(env, input.chatId, later);
   return reply(env, input.chatId, "الأمر غير معروف. اكتب /help.");
 }
