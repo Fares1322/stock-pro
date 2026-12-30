@@ -683,6 +683,27 @@ async function insightsCommand(input, env) {
   if(!sales.length) lines.push("","لا توجد بيانات مبيعات كافية بعد.");
   return reply(env,input.chatId,lines.join("\n"));
 }
+async function syncTelegramCommands(env) {
+  const commands = [
+    ["start","بدء الاستخدام"],["help","عرض قائمة الأوامر"],["account","حالة ربط الحساب"],
+    ["branches","فروع المتجر (المدير)"],["products","قائمة المنتجات"],["stock","حالة المخزون"],
+    ["lowstock","المنتجات المنخفضة"],["inventory_pdf","تقرير المخزون PDF"],
+    ["sales_pdf","تقرير المبيعات PDF (المدير)"],["daily","ملخص مبيعات اليوم (المدير)"],
+    ["monthly","ملخص مبيعات الشهر (المدير)"],["performance","أداء الفروع (المدير)"],
+    ["insights","تحليل بيانات المتجر (المدير)"],["ask","اسأل مساعد Stock Pro"]
+  ].map(([command,description])=>({command,description}));
+  await sendTelegram(env,"setMyCommands",{commands});
+}
+async function askCommand(input,env) {
+  const question=String(input.argument||"").toLocaleLowerCase("ar");
+  if(!question) return reply(env,input.chatId,"اكتب سؤالك بعد الأمر، مثال:\\n/ask ما المنتجات التي قاربت على النفاد؟");
+  if(/مخزون|نفد|نافد|منخفض|تزويد|كمية|كميات/.test(question)) return lowStockCommand(input,env);
+  if(/اليوم|يومية|نهار اليوم/.test(question)) return salesSummaryCommand(input,env,"daily");
+  if(/الشهر|شهري|هذا الشهر/.test(question)) return salesSummaryCommand(input,env,"monthly");
+  if(/فرع|الفروع|أداء/.test(question)) return performanceCommand(input,env);
+  if(/أكثر|الاكثر|مبيع|تحليل|نصيحة|نصائح|أفضل منتج/.test(question)) return insightsCommand(input,env);
+  return reply(env,input.chatId,"أستطيع تحليل بيانات متجرك. جرّب:\\n• ما المنتجات المنخفضة؟\\n• كم مبيعات اليوم؟\\n• كم مبيعات هذا الشهر؟\\n• ما أفضل فرع؟\\n• ما المنتجات الأكثر مبيعاً؟");
+}
 function helpMessage() {
   return "🤖 أوامر Stock Pro | المساعد الذكي:\n/start — بدء الاستخدام\n/help — قائمة الأوامر\n/link CODE — ربط الحساب\n/unlink — إلغاء الربط\n/account — حالة الربط\n/products — المنتجات حسب الفروع\n/stock — حالة المخزون\n/lowstock — المنتجات المنخفضة\n/inventory_pdf — تقرير المخزون PDF\n/sales_pdf — تقرير المبيعات PDF (المدير)\n/daily — ملخص مبيعات اليوم (المدير)\n/monthly — ملخص مبيعات الشهر (المدير)\n/performance — أداء الفروع (المدير)\n/insights — تحليل ذكي للمتجر (المدير)\n/branches — قائمة الفروع (المدير).";
 }
@@ -690,9 +711,18 @@ function helpMessage() {
 async function handleUpdate(update, env) {
   const input = parseUpdate(update);
   if (!input) return;
-  if (input.command === "start") return reply(env, input.chatId,
+  if (input.command === "start") {
+    try { await syncTelegramCommands(env); } catch (e) { console.warn("Telegram command menu sync:", e.message); }
+    return reply(env, input.chatId,
     "👋 مرحباً بك في Stock Pro | المساعد الذكي!\\n\\nاربط حسابك من إعدادات التطبيق باستخدام رمز مؤقت، ثم أرسل /link CODE.\\nاكتب /help لعرض الأوامر.");
-  if (input.command === "help") return reply(env, input.chatId, helpMessage());
+  }
+  if (input.command === "help") {
+    try { await syncTelegramCommands(env); } catch (e) { console.warn("Telegram command menu sync:", e.message); }
+    return reply(env, input.chatId, helpMessage());
+  }
+  if (input.command === "ask") {
+    try { return await askCommand(input,env); } catch (e) { console.error("Telegram ask:",e.message); return reply(env,input.chatId,"تعذّر تحليل السؤال. جرّب /daily أو /lowstock."); }
+  }
   if (input.command === "link") return linkAccount(input, env);
   if (input.command === "unlink") return unlinkAccount(input, env);
   if (input.command === "account") return account(input, env);
