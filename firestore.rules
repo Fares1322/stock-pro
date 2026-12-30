@@ -71,10 +71,13 @@ service cloud.firestore {
         }
         match /saleCosts/{docId} {
           allow read: if can(ownerUid, branchId, 'viewPurchasePrice') || can(ownerUid, branchId, 'viewInventoryCost') || can(ownerUid, branchId, 'viewFinancialReports');
+          // Only the shop owner performs legacy migration and financial corrections.
+          allow create, update, delete: if isOwner(ownerUid);
         }
         match /purchaseCosts/{docId} {
           allow read: if can(ownerUid, branchId, 'viewPurchasePrice') || can(ownerUid, branchId, 'viewInventoryCost') || can(ownerUid, branchId, 'viewFinancialReports');
           allow create: if can(ownerUid, branchId, 'managePurchases') && can(ownerUid, branchId, 'inputPurchaseCost');
+          allow update, delete: if isOwner(ownerUid);
         }
         match /sales/{docId} {
           allow read: if can(ownerUid, branchId, 'viewSales') || can(ownerUid, branchId, 'createSales') || can(ownerUid, branchId, 'manageSales') || can(ownerUid, branchId, 'viewInvoices') || can(ownerUid, branchId, 'viewReports');
