@@ -15,18 +15,33 @@ const Finance = {
   workerDebts: [],
   workerPayments: [],
   async loadWorker() {
-    if (Auth.role !== "worker" || !Auth.branchId) return;
+    if (Auth.role !== "worker" || !Auth.branchId) {
+      UI.toast("تعذر تحديد حساب العامل أو الفرع", "error");
+      return;
+    }
+    const host = document.getElementById("worker-debts-list");
+    if (host) host.innerHTML = '<p class="muted">جاري تحميل قائمة المدينين...</p>';
     try {
-      const [debtsSnap, paymentsSnap] = await Promise.all([
-        this.branchRef(Auth.branchId, "customerDebts").get(),
-        this.branchRef(Auth.branchId, "debtPayments").orderBy("date", "desc").limit(200).get()
-      ]);
+      // Load debts independently. A failure reading the optional payment history
+      // must never hide the debt list.
+      const debtsSnap = await this.branchRef(Auth.branchId, "customerDebts").get();
       this.workerDebts = debtsSnap.docs.map(d => ({id:d.id,...d.data()}))
-        .filter(d => Number(d.remainingAmount) > 0)
+        .filter(d => Number(d.remainingAmount ?? d.originalAmount ?? 0) > 0)
         .sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
-      this.workerPayments = paymentsSnap.docs.map(d=>({id:d.id,...d.data()}));
       this.renderWorker();
-    } catch (e) { UI.toast(Auth.mapError(e), "error"); }
+      // Payment history is not required to render the active debtors list.
+      try {
+        const paymentsSnap = await this.branchRef(Auth.branchId, "debtPayments").get();
+        this.workerPayments = paymentsSnap.docs.map(d=>({id:d.id,...d.data()}));
+      } catch (paymentError) {
+        this.workerPayments = [];
+        console.warn("Worker debt payment history unavailable:", paymentError);
+      }
+    } catch (e) {
+      console.error("Worker debts load failed:", e);
+      if (host) host.innerHTML = '<p class="muted">تعذر تحميل الديون. تحقق من صلاحية قراءة customerDebts في قواعد Firestore لهذا الفرع.</p>';
+      UI.toast("تعذر تحميل قائمة الديون: " + (e.message || e.code || "خطأ غير معروف"), "error");
+    }
   },
   async payWorkerDebt(id) {
     if (Auth.role !== "worker") return UI.toast("التسديد متاح للعامل فقط", "error");
