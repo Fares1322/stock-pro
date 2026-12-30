@@ -531,26 +531,6 @@ async function scopedBranches(who, env) {
     return { id: docId(doc), name: f.name || docId(doc), active: f.active !== false };
   }).filter(b => b.active);
 }
-async function photoCommand(input, env) {
-  const who = await linkedIdentity(input, env);
-  if (who.role === "worker" && !workerCanReadProducts(who)) return reply(env, input.chatId, "🔒 ليس لديك صلاحية عرض المنتجات.");
-  const query = String(input.argument || "").trim().toLowerCase();
-  if (!query) return reply(env, input.chatId, "استخدم الأمر هكذا:\n/photo اسم_المنتج");
-  const branches = await scopedBranches(who, env);
-  for (const branch of branches) {
-    const docs = await listDocs(env, "users/" + who.ownerUid + "/branches/" + branch.id + "/products");
-    const found = docs.find(doc => {
-      const p = decodeFields(doc.fields || {});
-      return docId(doc).toLowerCase() === query || String(p.name || "").toLowerCase().includes(query);
-    });
-    if (!found) continue;
-    const p = decodeFields(found.fields || {}), img = imageBytes(p.image);
-    if (!img) return reply(env, input.chatId, "هذا المنتج لا يحتوي على صورة قابلة للإرسال.");
-    return sendTelegramFile(env, "sendPhoto", input.chatId, "StockPro-" + docId(found) + "." + img.ext,
-      img.bytes, img.mime, "📦 " + String(p.name || "المنتج").slice(0, 180) + "\n🏬 " + branch.name);
-  }
-  return reply(env, input.chatId, "لم أجد المنتج بهذا الاسم في الفروع المسموح بها.");
-}
 async function inventoryPdfCommand(input, env) {
   const who = await linkedIdentity(input, env);
   if (who.role === "worker" && !workerCanReadProducts(who))
@@ -595,14 +575,9 @@ async function handleUpdate(update, env) {
   if (!input) return;
   if (input.command === "start") return reply(env, input.chatId,
     "👋 مرحباً بك في Stock Pro | المساعد الذكي!\n\nلربط حسابك: افتح إعدادات Stock Pro وأنشئ رمز ربط مؤقتاً، ثم أرسل /link CODE هنا.\nاكتب /help لعرض الأوامر.");
-  if (input.command === "help") return reply(env, input.chatId, "🤖 أوامر Stock Pro:\n/start — بدء الاستخدام\n/help — المساعدة\n/link CODE — ربط الحساب\n/unlink — إلغاء الربط\n/account — حالة الربط\n/branches — الفروع (للمدير)\n/products — قائمة المنتجات\n/stock — حالة المخزون\n/inventory_pdf — تقرير المخزون PDF\n/photo اسم_المنتج — إرسال صورة المنتج\n/sales_pdf — تقرير المبيعات PDF (للمدير فقط).");
   if (input.command === "link") return linkAccount(input, env);
   if (input.command === "unlink") return unlinkAccount(input, env);
   if (input.command === "account") return account(input, env);
-  if (input.command === "photo") {
-    try { return await photoCommand(input, env); }
-    catch (e) { console.error("Telegram photo:", e.message); return reply(env, input.chatId, "تعذّر إرسال صورة المنتج. تحقق من وجود صورة وصلاحية العرض."); }
-  }
   if (input.command === "inventory_pdf") {
     try { return await inventoryPdfCommand(input, env); }
     catch (e) { console.error("Telegram inventory PDF:", e.stack || e.message); return reply(env, input.chatId, "تعذّر إنشاء PDF المخزون (" + String(e.message || "unknown").slice(0,80) + ")."); }
