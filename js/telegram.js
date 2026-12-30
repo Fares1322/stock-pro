@@ -38,10 +38,13 @@ const TelegramAlert = {
       bar, items.join("\n\n"), bar, "📦 عدد القطع: " + pieces,
       "💰 الإجمالي: " + UI.money(sale.total), bar].join("\n");
   },
-  check(sale) {
-    if (!sale) return;
-    return this.send({ branchId: sale.branchId, action: "تسجيل عملية بيع", details: sale.invoiceNo + " · " + sale.total,
-      productIds: sale.items.map((i) => i.productId) });
+  async check(sale) {
+    if (!sale) return false;
+    const branchId = sale.branchId || (Auth.role === "worker" ? Auth.branchId : Branches.activeId);
+    const sent = await this.send({ branchId, action: "تسجيل عملية بيع", details: sale.invoiceNo + " · " + sale.total,
+      productIds: (sale.items || []).map((i) => i.productId) });
+    if (!sent) UI.toast("تم حفظ البيع، لكن تعذّر إرسال إشعار Telegram. تحقق من الربط وسجل الأخطاء.", "error");
+    return sent;
   },
 };
 (() => {
