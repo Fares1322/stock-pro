@@ -37,14 +37,14 @@ const Finance = {
     const amount = Number(raw);
     if (!Number.isFinite(amount) || amount<=0 || amount>Number(debt.remainingAmount)) return UI.toast("المبلغ غير صحيح أو يتجاوز الدين المتبقي", "error");
     try {
-      const now = new Date().toISOString(), debtRef=this.ref("customerDebts").doc(id), paymentRef=this.ref("debtPayments").doc();
+      const now = new Date().toISOString(), debtRef=this.ref("customerDebts").doc(id), paymentRef=this.ref("debtPayments").doc(), cashRef=this.ref("cashLedger").doc();
       await db.runTransaction(async tx=>{
         const snap=await tx.get(debtRef); if(!snap.exists) throw new Error("الدين غير موجود");
         const d=snap.data(), remain=Number(d.remainingAmount)||0;
         if(amount>remain) throw new Error("تم تحديث الدين؛ أعد المحاولة");
         const paid=(Number(d.paidAmount)||0)+amount, left=Math.max(0,remain-amount);
         tx.update(debtRef,{paidAmount:paid,remainingAmount:left,status:left===0?"paid":"partial",updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
-        tx.set(paymentRef,{debtId:id,customerName:d.customerName,amount,date:now,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+        tx.set(paymentRef,{debtId:id,customerName:d.customerName,amount,date:now,createdAt:firebase.firestore.FieldValue.serverTimestamp()});\n        tx.set(cashRef,{type:"debt_payment",direction:"in",amount,date:now,debtId:id,description:"تسديد دين · "+d.customerName,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
       });
       await this.ref("cashLedger").add({type:"debt_payment",direction:"in",amount,date:now,debtId:id,description:"تسديد دين · "+debt.customerName});
       UI.toast("تم تسجيل التسديد", "success"); await this.load();
