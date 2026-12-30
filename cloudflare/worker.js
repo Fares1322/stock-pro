@@ -570,14 +570,148 @@ async function salesPdfCommand(input, env) {
   return sendTelegramFile(env, "sendDocument", input.chatId, "StockPro-Sales-" + new Date().toISOString().slice(0,10) + ".pdf",
     pdf, "application/pdf", "📊 تقرير المبيعات — المدير فقط");
 }
+
+function localDateKey(value) {
+  const d = value instanceof Date ? value : new Date(value || 0);
+  if (!Number.isFinite(d.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Algiers", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(d);
+  const get = type => parts.find(p => p.type === type)?.value || "";
+  return get("year") + "-" + get("month") + "-" + get("day");
+}
+function saleWhen(sale) {
+  const raw = sale.date || sale.createdAt || "";
+  const d = new Date(raw);
+  return Number.isFinite(d.getTime()) ? d : null;
+}
+function saleUnits(sale) {
+  return Array.isArray(sale.items) ? sale.items.reduce((n, item) => n + Math.max(0, Number(item.quantity) || 0), 0) : 0;
+}
+async function lowStockCommand(input, env) {
+  const who = await linkedIdentity(input, env);
+  if (who.role === "worker" && !workerCanReadProducts(who))
+    return reply(env, input.chatId, "🔒 ليس لديك صلاحية عرض المخزون.");
+  const branches = await scopedBranches(who, env);
+  const low = [];
+  for (const branch of branches) {
+    const docs = await listDocs(env, "users/" + who.ownerUid + "/branches/" + branch.id + "/products");
+    for (const doc of docs) {
+      const p = decodeFields(doc.fields || {});
+      const qty = Number(p.quantity) || 0, min = Number.isFinite(Number(p.minStock)) ? Number(p.minStock) : 5;
+      if (qty <= min) low.push({ branch: branch.name, name: p.name || docId(doc), qty, min });
+    }
+  }
+  low.sort((a,b) => a.qty - b.qty || a.name.localeCompare(b.name, "ar"));
+  if (!low.length) return reply(env, input.chatId, "✅ ممتاز! لا توجد منتجات منخفضة المخزون حالياً.");
+  const lines = low.slice(0, 35).map((p,i) => (i+1)+". "+p.name+"\n   "+p.branch+" · المتبقي "+p.qty+" / الحد "+p.min+(p.qty<=0?" ⛔ نفد":" ⚠️ منخفض"));
+  return reply(env, input.chatId, "⚠️ تنبيهات المخزون ("+low.length+" منتج)\n\n"+lines.join("\n")+(low.length>35?"\n… بقية المنتجات في تقرير PDF.":""));
+}
+async function collectManagerSales(who, env) {
+  if (who.role !== "manager") throw new Error("manager_only");
+  const branches = await scopedBranches(who, env);
+  const all = [];
+  for (const branch of branches) {
+    const docs = await listDocs(env, "users/" + who.ownerUid + "/branches/" + branch.id + "/sales");
+    for (const doc of docs) all.push({ ...decodeFields(doc.fields || {}), id: docId(doc), branchId: branch.id, branchName: branch.name });
+  }
+  return all;
+}
+async function salesSummaryCommand(input, env, period) {
+  const who = await linkedIdentity(input, env);
+  if (who.role !== "manager") return reply(env, input.chatId, "🔒 الملخصات المالية متاحة للمدير فقط.");
+  const sales = await collectManagerSales(who, env);
+  const today = localDateKey(new Date());
+  const month = today.slice(0,7);
+  const selected = sales.filter(s => {
+    const d = saleWhen(s); if (!d) return false;
+    const key = localDateKey(d);
+    return period === "daily" ? key === today : key.slice(0,7) === month;
+  });
+  const total = selected.reduce((n,s) => n + (Number(s.total)||0), 0);
+  const units = selected.reduce((n,s) => n + saleUnits(s), 0);
+  const title = period === "daily" ? "📅 ملخص مبيعات اليوم" : "🗓️ ملخص مبيعات الشهر";
+  const lines = [title, "الفترة: " + (period === "daily" ? today : month), "🧾 عدد الفواتير: " + selected.length,
+    "📦 القطع المباعة: " + units, "💰 إجمالي المبيعات: " + total.toLocaleString("ar-DZ") + " دج"];
+  if (selected.length) {
+    const byBranch = new Map();
+    for (const sale of selected) {
+      const b = byBranch.get(sale.branchName) || { count:0, total:0 };
+      b.count++; b.total += Number(sale.total)||0; byBranch.set(sale.branchName,b);
+    }
+    lines.push("", "🏬 حسب الفروع:");
+    for (const [name,b] of byBranch) lines.push("• "+name+": "+b.count+" فاتورة · "+b.total.toLocaleString("ar-DZ")+" دج");
+  } else lines.push("", "لا توجد مبيعات مسجلة في هذه الفترة.");
+  return reply(env, input.chatId, lines.join("\n"));
+}
+async function performanceCommand(input, env) {
+  const who = await linkedIdentity(input, env);
+  if (who.role !== "manager") return reply(env, input.chatId, "🔒 أداء الفروع متاح للمدير فقط.");
+  const branches = await scopedBranches(who, env);
+  const rows = [];
+  for (const branch of branches) {
+    const docs = await listDocs(env, "users/" + who.ownerUid + "/branches/" + branch.id + "/sales");
+    let total = 0, units = 0;
+    for (const doc of docs) { const sale=decodeFields(doc.fields||{}); total += Number(sale.total)||0; units += saleUnits(sale); }
+    rows.push({ name:branch.name, count:docs.length, units, total });
+  }
+  rows.sort((a,b)=>b.total-a.total);
+  if (!rows.length) return reply(env,input.chatId,"لا توجد فروع نشطة لعرض أدائها.");
+  const lines=rows.map((b,i)=>(i+1)+". "+b.name+"\n   "+b.count+" فاتورة · "+b.units+" قطعة · "+b.total.toLocaleString("ar-DZ")+" دج");
+  return reply(env,input.chatId,"📊 أداء الفروع (إجمالي السجلات)\n\n"+lines.join("\n\n"));
+}
+async function insightsCommand(input, env) {
+  const who = await linkedIdentity(input, env);
+  if (who.role !== "manager") return reply(env,input.chatId,"🔒 التحليل متاح للمدير فقط.");
+  const branches=await scopedBranches(who,env), sales=await collectManagerSales(who,env);
+  const products=new Map(), low=[];
+  for(const branch of branches){
+    const docs=await listDocs(env,"users/"+who.ownerUid+"/branches/"+branch.id+"/products");
+    for(const doc of docs){
+      const p=decodeFields(doc.fields||{}), qty=Number(p.quantity)||0, min=Number.isFinite(Number(p.minStock))?Number(p.minStock):5;
+      if(qty<=min) low.push({name:p.name||docId(doc),branch:branch.name,qty});
+    }
+  }
+  for(const sale of sales) for(const item of (Array.isArray(sale.items)?sale.items:[])){
+    const key=String(item.name||"منتج");
+    products.set(key,(products.get(key)||0)+(Number(item.quantity)||0));
+  }
+  const top=[...products.entries()].sort((a,b)=>b[1]-a[1]).slice(0,5);
+  const total=sales.reduce((n,s)=>n+(Number(s.total)||0),0);
+  const lines=["🧠 تحليل Stock Pro للمتجر","🧾 إجمالي الفواتير المسجلة: "+sales.length,
+    "💰 إجمالي المبيعات المسجلة: "+total.toLocaleString("ar-DZ")+" دج","⚠️ منتجات تحتاج متابعة: "+low.length];
+  if(top.length) lines.push("","🏆 الأكثر بيعاً (حسب القطع):",...top.map((p,i)=>(i+1)+". "+p[0]+" — "+p[1]+" قطعة"));
+  if(low.length) lines.push("","📦 أولوية إعادة التزويد:",...low.sort((a,b)=>a.qty-b.qty).slice(0,5).map(p=>"• "+p.name+" ("+p.branch+") — "+p.qty+" متبقي"));
+  if(!sales.length) lines.push("","لا توجد بيانات مبيعات كافية بعد.");
+  return reply(env,input.chatId,lines.join("\n"));
+}
+function helpMessage() {
+  return "🤖 أوامر Stock Pro | المساعد الذكي:\n/start — بدء الاستخدام\n/help — قائمة الأوامر\n/link CODE — ربط الحساب\n/unlink — إلغاء الربط\n/account — حالة الربط\n/products — المنتجات حسب الفروع\n/stock — حالة المخزون\n/lowstock — المنتجات المنخفضة\n/inventory_pdf — تقرير المخزون PDF\n/sales_pdf — تقرير المبيعات PDF (المدير)\n/daily — ملخص مبيعات اليوم (المدير)\n/monthly — ملخص مبيعات الشهر (المدير)\n/performance — أداء الفروع (المدير)\n/insights — تحليل ذكي للمتجر (المدير)\n/branches — قائمة الفروع (المدير).";
+}
+
 async function handleUpdate(update, env) {
   const input = parseUpdate(update);
   if (!input) return;
   if (input.command === "start") return reply(env, input.chatId,
-    "👋 مرحباً بك في Stock Pro | المساعد الذكي!\n\nلربط حسابك: افتح إعدادات Stock Pro وأنشئ رمز ربط مؤقتاً، ثم أرسل /link CODE هنا.\nاكتب /help لعرض الأوامر.");
+    "👋 مرحباً بك في Stock Pro | المساعد الذكي!\\n\\nاربط حسابك من إعدادات التطبيق باستخدام رمز مؤقت، ثم أرسل /link CODE.\\nاكتب /help لعرض الأوامر.");
+  if (input.command === "help") return reply(env, input.chatId, helpMessage());
   if (input.command === "link") return linkAccount(input, env);
   if (input.command === "unlink") return unlinkAccount(input, env);
   if (input.command === "account") return account(input, env);
+  if (input.command === "lowstock") {
+    try { return await lowStockCommand(input, env); }
+    catch (e) { console.error("Telegram low stock:", e.message); return reply(env,input.chatId,"تعذّر جلب تنبيهات المخزون."); }
+  }
+  if (["daily","monthly"].includes(input.command)) {
+    try { return await salesSummaryCommand(input,env,input.command); }
+    catch (e) { console.error("Telegram sales summary:",e.message); return reply(env,input.chatId,e.message==="manager_only"?"🔒 هذا الأمر متاح للمدير فقط.":"تعذّر إعداد الملخص."); }
+  }
+  if (input.command === "performance") {
+    try { return await performanceCommand(input,env); }
+    catch (e) { console.error("Telegram performance:",e.message); return reply(env,input.chatId,e.message==="manager_only"?"🔒 هذا الأمر متاح للمدير فقط.":"تعذّر إعداد تقرير الأداء."); }
+  }
+  if (input.command === "insights") {
+    try { return await insightsCommand(input,env); }
+    catch (e) { console.error("Telegram insights:",e.message); return reply(env,input.chatId,e.message==="manager_only"?"🔒 هذا الأمر متاح للمدير فقط.":"تعذّر تحليل بيانات المتجر."); }
+  }
   if (input.command === "inventory_pdf") {
     try { return await inventoryPdfCommand(input, env); }
     catch (e) { console.error("Telegram inventory PDF:", e.stack || e.message); return reply(env, input.chatId, "تعذّر إنشاء PDF المخزون (" + String(e.message || "unknown").slice(0,80) + ")."); }
