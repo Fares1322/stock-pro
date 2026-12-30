@@ -79,6 +79,7 @@ const Dashboard = {
     UI.showLoading(true);
     try {
       const stats = await Database.getStats();
+      if (Auth.role === "manager") await this.refreshDaily();
       if (typeof StockAlerts !== "undefined") await StockAlerts.syncPushTag(stats.products);
       const set = (id, val) => {
         const el = document.getElementById(id);
@@ -136,6 +137,36 @@ const Dashboard = {
       UI.toast(Auth.mapError(e), "error");
     } finally {
       UI.showLoading(false);
+    }
+  },
+
+  async refreshDaily() {
+    const host = document.getElementById("daily-overview-stats");
+    if (!host || Auth.role !== "manager") return;
+    const set = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
+    set("daily-sales", "جارٍ التحميل...");
+    try {
+      const report = await Database.getManagerDailyOverview();
+      set("daily-overview-date", "ملخص يوم " + report.dateLabel + " · جميع الفروع");
+      set("daily-sales", UI.money(report.sales));
+      set("daily-invoices", report.invoices.toLocaleString("ar-DZ"));
+      set("daily-units", report.units.toLocaleString("ar-DZ"));
+      set("daily-expenses", UI.money(report.expenses));
+      set("daily-gross", UI.money(report.gross));
+      set("daily-net", report.net === null ? "غير مكتمل" : UI.money(report.net));
+      const note = document.getElementById("daily-overview-note");
+      if (note) note.textContent = report.missingCostInvoices
+        ? "تنبيه: تكلفة البضاعة غير متوفرة لـ " + report.missingCostInvoices + " فاتورة؛ لذلك صافي الربح غير مكتمل."
+        : "صافي الربح = المبيعات − تكلفة البضاعة المباعة − مصاريف اليوم. لا يشمل الديون غير المسجلة.";
+      const breakdown = document.getElementById("daily-branch-breakdown");
+      if (breakdown) breakdown.innerHTML = report.branches.length
+        ? '<div class="table-wrap"><table><thead><tr><th>الفرع</th><th>الفواتير</th><th>القطع</th><th>المبيعات</th><th>المصاريف</th></tr></thead><tbody>' +
+          report.branches.map(b => '<tr><td>' + UI.esc(b.name) + '</td><td>' + b.invoices + '</td><td>' + b.units + '</td><td>' + UI.money(b.sales) + '</td><td>' + UI.money(b.expenses) + '</td></tr>').join("") +
+          '</tbody></table></div>'
+        : UI.emptyState("لا توجد فروع نشطة.", "🏬");
+    } catch (error) {
+      set("daily-sales", "تعذّر التحميل");
+      UI.toast(Auth.mapError(error), "error");
     }
   },
 };
