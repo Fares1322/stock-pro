@@ -137,7 +137,22 @@ async function identity(env, uid) {
 }
 async function linkStatus(env, uid) {
   const doc = await getDoc(env, "userTelegramLinks/" + uid);
-  return doc ? str(doc, "telegramId") : "";
+  if (!doc) return "";
+  const telegramId = str(doc, "telegramId");
+  if (!telegramId) return "";
+  const telegramDoc = await getDoc(env, "telegramUsers/" + telegramId);
+  if (telegramDoc && str(telegramDoc, "uid") === uid) return telegramId;
+  if (doc.updateTime) {
+    try {
+      await commit(env, [{
+        delete: docName("userTelegramLinks/" + uid),
+        currentDocument: { updateTime: doc.updateTime }
+      }]);
+    } catch (e) {
+      console.warn("Stale Telegram link cleanup:", e.message);
+    }
+  }
+  return "";
 }
 async function createCode(request, env) {
   const uid = await requestUid(request);
