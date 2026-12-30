@@ -309,9 +309,8 @@ async function makePdf(env, title, subtitle, headers, rows) {
     </body></html>`;
   const result = await env.BROWSER.quickAction("pdf", {
     html,
-    pdfOptions: { format: "A4", printBackground: true, preferCSSPageSize: true, displayHeaderFooter: true,
-      footerTemplate: '<div style="width:100%;font-size:9px;text-align:center;color:#667085;padding:0 15mm"><span class="pageNumber"></span> / <span class="totalPages"></span></div>',
-      margin: { top:"15mm", bottom:"18mm", left:"15mm", right:"15mm" } }
+    pdfOptions: { format: "A4", printBackground: true, preferCSSPageSize: true,
+      margin: { top:"15mm", bottom:"15mm", left:"12mm", right:"12mm" } }
   });
   if (!result) throw new Error("pdf_render_empty_response");
   if (typeof result.ok !== "boolean" || typeof result.arrayBuffer !== "function")
