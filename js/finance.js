@@ -136,7 +136,7 @@ const Finance = {
     }
   },
   async load() {
-    return UI.toast("هذه الصفحة للعرض فقط؛ لا يمكن تسجيل حركات من حساب المدير", "error");
+    if (Auth.role !== "manager") return UI.toast("هذه الصفحة مخصصة للمدير", "error");
     try {
       const branchesSnap = await db.collection("users").doc(Auth.uid()).collection("branches").get();
       const branchRows = await Promise.all(branchesSnap.docs.map(async branchDoc => {
