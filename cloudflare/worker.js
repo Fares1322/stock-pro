@@ -190,20 +190,22 @@ async function notifyEvent(request, env) {
   const details = clean(body.details);
   const isolate = value => "\u2068" + clean(value) + "\u2069";
   const actionLabels = {
-    "تسجيل عملية بيع": "تم تسجيل عملية بيع",
-    "إضافة منتج": "تمت إضافة منتج",
-    "تعديل منتج": "تم تعديل منتج",
-    "حذف منتج": "تم حذف منتج",
-    "تسجيل مشتريات": "تم تسجيل مشتريات",
-    "حذف عملية شراء": "تم حذف عملية شراء",
-    "حذف فاتورة وإرجاع المخزون": "تم حذف فاتورة وإرجاع المخزون",
-    "تسجيل مصروف": "تم تسجيل مصروف",
-    "حذف مصروف": "تم حذف مصروف"
+    "تسجيل عملية بيع": "🛒 عملية بيع جديدة",
+    "إضافة منتج": "📦 إضافة منتج جديدة",
+    "تعديل منتج" : "✏️ تعديل منتج",
+    "حذف منتج": "🗑️ حذف منتج",
+    "تسجيل مشتريات": "🛍️ عملية شراء جديدة",
+    "حذف عملية شراء": "🗑️ حذف عملية شراء",
+    "حذف فاتورة وإرجاع المخزون": "↩️ حذف فاتورة وإرجاع المخزون",
+    "تسجيل مصروف": "💸 مصروف جديد",
+    "حذف مصروف": "🗑️ حذف مصروف"
   };
-  const message = "🔔 Stock Pro\n" + (actionLabels[action] || action) +
-    (details ? "\n" + isolate(details) : "") +
-    "\n🏬 الفرع: " + isolate(branchName).slice(0, 100) +
-    "\n👤 المنفذ: " + isolate(actor).slice(0, 100);
+  const RLM = "\u200f";
+  const message = "🔔 Stock Pro\n" +
+    RLM + (actionLabels[action] || action) + RLM +
+    (details ? "\n" + RLM + isolate(details) : "") +
+    "\n" + RLM + "🏬 الفرع: " + isolate(branchName).slice(0, 100) +
+    "\n" + RLM + "👤 المنفذ: " + isolate(actor).slice(0, 100) + RLM;
   const recipients = new Set();
   const ownerLink = await getDoc(env, "userTelegramLinks/" + who.ownerUid);
   const ownerChat = str(ownerLink, "telegramId");
