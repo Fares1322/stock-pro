@@ -15,6 +15,7 @@ const TelegramAlert = {
           action: String(data.action || "").slice(0, 80),
           details: String(data.details || "").slice(0, 240),
           debtId: /^[A-Za-z0-9_-]{1,150}$/.test(String(data.debtId || "")) ? String(data.debtId) : "",
+          paymentAmount: Math.max(0, Number(data.paymentAmount) || 0),
           productIds: Array.isArray(data.productIds)
             ? [...new Set(data.productIds.map(id => String(id || "")).filter(id => /^[A-Za-z0-9_-]{1,150}$/.test(id)))].slice(0, 20)
             : []
