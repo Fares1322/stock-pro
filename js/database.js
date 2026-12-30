@@ -646,6 +646,31 @@ const Database = {
     return list;
   },
 
+  // Deduct the current outstanding customer debt from net profit until it is paid.
+  async getOutstandingDebtTotal(branchId = null) {
+    if (!Auth.uid()) throw new Error("Not authenticated");
+    const userRef = db.collection("users").doc(Auth.uid());
+    if (Auth.role === "worker") {
+      if (!Auth.branchId) return 0;
+      const snap = await userRef.collection("branches").doc(Auth.branchId).collection("customerDebts").get();
+      return snap.docs.reduce((sum, doc) => sum + Math.max(0, Number(doc.data().remainingAmount ?? doc.data().originalAmount ?? 0) || 0), 0);
+    }
+    if (branchId) {
+      const snap = await userRef.collection("branches").doc(branchId).collection("customerDebts").get();
+      return snap.docs.reduce((sum, doc) => sum + Math.max(0, Number(doc.data().remainingAmount ?? doc.data().originalAmount ?? 0) || 0), 0);
+    }
+    const branches = await userRef.collection("branches").get();
+    let total = 0;
+    for (const branch of branches.docs) {
+      if ((branch.data() || {}).active === false) continue;
+      const snap = await branch.ref.collection("customerDebts").get();
+      total += snap.docs.reduce((sum, doc) => sum + Math.max(0, Number(doc.data().remainingAmount ?? doc.data().originalAmount ?? 0) || 0), 0);
+    }
+    const legacy = await userRef.collection("customerDebts").get();
+    total += legacy.docs.reduce((sum, doc) => sum + Math.max(0, Number(doc.data().remainingAmount ?? doc.data().originalAmount ?? 0) || 0), 0);
+    return total;
+  },
+
   // Manager dashboard totals across all branches; no active branch selection is required.
   async getManagerDashboardStats() {
     if (Auth.role !== "manager" || !Auth.uid()) throw new Error("لوحة المتجر متاحة للمدير فقط");
@@ -675,6 +700,8 @@ const Database = {
       result.totalSales += salesTotal;
       result.netProfit += salesTotal - costsTotal - expensesTotal;
     }
+    result.outstandingDebts = await this.getOutstandingDebtTotal();
+    result.netProfit -= result.outstandingDebts;
     result.sales.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
     return result;
   },
@@ -718,9 +745,10 @@ const Database = {
       branches.push({ id: branchDoc.id, name: branchData.name || branchDoc.id, invoices: todaySales.length, units: branchUnits, sales: branchSales, expenses: branchExpenses });
     }
     const gross = salesTotal - costTotal;
+    const outstandingDebts = await this.getOutstandingDebtTotal();
     return {
-      dateLabel, sales: salesTotal, expenses: expensesTotal, invoices, units, gross,
-      net: missingCostInvoices ? null : gross - expensesTotal,
+      dateLabel, sales: salesTotal, expenses: expensesTotal, invoices, units, gross, outstandingDebts,
+      net: missingCostInvoices ? null : gross - expensesTotal - outstandingDebts,
       missingCostInvoices,
       branches: branches.sort((a, b) => b.sales - a.sales)
     };
@@ -749,9 +777,10 @@ const Database = {
     const totalPurchases = purchases.reduce((sum, x) => sum + (Number(x.total) || 0), 0);
     const totalExpenses = expenses.reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
     const grossProfit = totalSales - costOfGoods;
+    const outstandingDebts = await this.getOutstandingDebtTotal(branchId);
     return {
       totalProducts: products.length, totalStock, totalSales, totalPurchases,
-      totalExpenses, costOfGoods, grossProfit, netProfit: grossProfit - totalExpenses,
+      totalExpenses, costOfGoods, grossProfit, outstandingDebts, netProfit: grossProfit - totalExpenses - outstandingDebts,
       lowStockCount: products.filter(p => (Number(p.quantity) || 0) <= (p.minStock ?? 5)).length,
     };
   },
@@ -776,7 +805,8 @@ const Database = {
       const totalSales = sales.reduce((s, x) => s + (x.total || 0), 0);
       const totalCost = sales.reduce((s, x) => s + (x.cost || 0), 0);
       const totalExpenses = expenses.reduce((s, x) => s + (x.amount || 0), 0);
-      const netProfit = totalSales - totalCost - totalExpenses;
+      const outstandingDebts = await this.getOutstandingDebtTotal(branchId === "none" ? null : branchId);
+      const netProfit = totalSales - totalCost - totalExpenses - outstandingDebts;
 
       return {
         totalProducts,
@@ -786,6 +816,7 @@ const Database = {
         totalSales,
         totalCost,
         totalExpenses,
+        outstandingDebts,
         netProfit,
         lowStockCount,
         products,
