@@ -191,9 +191,10 @@ const Sales = {
       if (this.pending?.signature !== signature) this.pending = { signature, id: Database.col("sales").doc().id };
       const savedSale = await Database.addSale(this.cart, "", this.pending.id);
       this.pending = null;
-      await TelegramAlert.check(savedSale);
+      const telegramSent = await TelegramAlert.check(savedSale);
       if (typeof StockAlerts !== "undefined") await StockAlerts.syncPushTag(await Database.getProducts());
       UI.toast(t("saleRecorded") + (savedSale.invoiceNo ? ` — ${savedSale.invoiceNo}` : ""), "success");
+      if (!telegramSent) UI.toast("تم حفظ البيع، لكن لم يصل إشعار Telegram: " + (TelegramAlert.lastError || "تعذّر الإرسال"), "error");
       this.clearCart();
       await this.load();
       if (typeof Dashboard !== "undefined") Dashboard.refresh();
