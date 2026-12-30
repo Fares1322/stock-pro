@@ -202,7 +202,9 @@ async function notifyEvent(request, env) {
     actor = str(membership, "employeeName") || str(membership, "name") || "عامل";
   }
   const clean = value => String(value || "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").slice(0, 240);
-  const details = clean(body.details);
+  // Worker notifications never expose arbitrary client-supplied details.
+  // This prevents accidental disclosure of amounts or financial fields to workers.
+  const details = who.role === "manager" ? clean(body.details) : "";
   const isolate = value => "\u2068" + clean(value) + "\u2069";
   const actionLabels = {
     "تسجيل عملية بيع": "🛒 عملية بيع جديدة",
@@ -732,7 +734,7 @@ async function handleUpdate(update, env) {
       return linkAccount({ ...input, command: "link" }, env);
     }
     return reply(env, input.chatId,
-    "👋 مرحباً بك في Stock Pro | المساعد الذكي!\n\nلربط حسابك، اضغط زر «ربط Telegram» من إعدادات الموقع ثم وافق على فتح البوت.\nاكتب /help لعرض الأوامر.");
+    "👋 مرحباً بك في Stock Pro | المساعد الذكي!\n\nلربط حسابك، افتح Stock Pro ← الإعدادات ← ربط Telegram واضغط «ربط الآن مع Telegram»، ثم اضغط Start هنا.\nاكتب /help لعرض الأوامر.");
   }
   if (input.command === "help") {
     try { await syncTelegramCommands(env); } catch (e) { console.warn("Telegram command menu sync:", e.message); }
@@ -773,7 +775,7 @@ async function handleUpdate(update, env) {
     } catch (e) {
       const message = {
         private_chat_required: "اعرض بيانات المتجر في محادثة خاصة مع البوت.",
-        telegram_not_linked: "هذا الحساب غير مرتبط. أنشئ رمزاً من Stock Pro ثم أرسل /link CODE.",
+        telegram_not_linked: "هذا الحساب غير مرتبط. افتح Stock Pro ← الإعدادات ← ربط Telegram واضغط «ربط الآن مع Telegram».",
         account_inactive: "حسابك في Stock Pro غير نشط. تواصل مع مدير المتجر.",
         account_not_found: "تعذّر العثور على حساب Stock Pro المرتبط."
       }[e.message];
