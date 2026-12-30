@@ -63,6 +63,22 @@
             <div class="stat-card highlight"><div class="stat-icon">📈</div><div class="stat-label" data-i18n="netProfit">صافي الأرباح</div><div class="stat-value" id="stat-profit">0</div></div>
             <div class="stat-card"><div class="stat-icon">⚠️</div><div class="stat-label" data-i18n="lowStock">منخفضة المخزون</div><div class="stat-value text-danger" id="stat-low">0</div></div>
           </div>
+          <section class="card daily-overview-card" aria-labelledby="daily-overview-title">
+            <div class="card-head daily-overview-head">
+              <div><h3 id="daily-overview-title">متابعة اليوم</h3><p class="muted" id="daily-overview-date">ملخص جميع الفروع</p></div>
+              <button class="btn btn-outline btn-sm" type="button" onclick="Dashboard.refreshDaily()">↻ تحديث</button>
+            </div>
+            <div id="daily-overview-stats" class="stats-grid daily-overview-stats">
+              <div class="stat-card"><div class="stat-icon">🛒</div><div class="stat-label">مبيعات اليوم</div><div class="stat-value" id="daily-sales">—</div></div>
+              <div class="stat-card"><div class="stat-icon">🧾</div><div class="stat-label">الفواتير</div><div class="stat-value" id="daily-invoices">—</div></div>
+              <div class="stat-card"><div class="stat-icon">📦</div><div class="stat-label">القطع المباعة</div><div class="stat-value" id="daily-units">—</div></div>
+              <div class="stat-card"><div class="stat-icon">💸</div><div class="stat-label">مصاريف اليوم</div><div class="stat-value" id="daily-expenses">—</div></div>
+              <div class="stat-card"><div class="stat-icon">📈</div><div class="stat-label">الربح الإجمالي</div><div class="stat-value" id="daily-gross">—</div></div>
+              <div class="stat-card highlight"><div class="stat-icon">💰</div><div class="stat-label">صافي ربح اليوم</div><div class="stat-value" id="daily-net">—</div></div>
+            </div>
+            <p class="muted daily-overview-note" id="daily-overview-note">الأرقام محسوبة من العمليات المسجلة اليوم في جميع الفروع.</p>
+            <div id="daily-branch-breakdown"></div>
+          </section>
           <div class="panel-grid">
             <div class="card">
               <div class="card-head"><h3 data-i18n="lowStockProducts">منخفضة المخزون</h3></div>
