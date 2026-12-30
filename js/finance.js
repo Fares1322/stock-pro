@@ -12,7 +12,7 @@ const Finance = {
         this.ref("cashLedger").orderBy("date", "desc").limit(300).get()
       ]);
       this.debts = debtsSnap.docs.map(d => ({id:d.id,...d.data()}));
-      this.cash = cashSnap.docs.map(d => ({id:d.id,...d.data()}));
+      this.cash = cashSnap.docs.map(d => ({id:d.id,...d.data()})).filter(x => x.direction === "in" || x.direction === "out");
       this.render();
     } catch (e) { UI.toast(Auth.mapError(e), "error"); }
   },
@@ -26,7 +26,6 @@ const Finance = {
     try {
       const now = new Date().toISOString();
       const ref = await this.ref("customerDebts").add({customerName:name, originalAmount:amount, paidAmount:0, remainingAmount:amount, note, status:"open", createdAt:firebase.firestore.FieldValue.serverTimestamp(), date:now});
-      await this.ref("cashLedger").add({type:"receivable", direction:"outstanding", amount:0, date:now, debtId:ref.id, description:"تسجيل دين على "+name});
       e.target.reset(); UI.toast("تم تسجيل الدين", "success"); await this.load();
     } catch (err) { UI.toast(Auth.mapError(err), "error"); }
   },
@@ -44,9 +43,9 @@ const Finance = {
         if(amount>remain) throw new Error("تم تحديث الدين؛ أعد المحاولة");
         const paid=(Number(d.paidAmount)||0)+amount, left=Math.max(0,remain-amount);
         tx.update(debtRef,{paidAmount:paid,remainingAmount:left,status:left===0?"paid":"partial",updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
-        tx.set(paymentRef,{debtId:id,customerName:d.customerName,amount,date:now,createdAt:firebase.firestore.FieldValue.serverTimestamp()});\n        tx.set(cashRef,{type:"debt_payment",direction:"in",amount,date:now,debtId:id,description:"تسديد دين · "+d.customerName,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+        tx.set(paymentRef,{debtId:id,customerName:d.customerName,amount,date:now,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+        tx.set(cashRef,{type:"debt_payment",direction:"in",amount,date:now,debtId:id,description:"تسديد دين · "+d.customerName,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
       });
-      await this.ref("cashLedger").add({type:"debt_payment",direction:"in",amount,date:now,debtId:id,description:"تسديد دين · "+debt.customerName});
       UI.toast("تم تسجيل التسديد", "success"); await this.load();
     } catch(err){UI.toast(Auth.mapError(err),"error");}
   },
