@@ -285,7 +285,7 @@ async function makePdf(env, title, subtitle, headers, rows) {
   if (!env.BROWSER || typeof env.BROWSER.quickAction !== "function")
     throw new Error("browser_binding_missing");
   const tableRows = rows.map(row => "<tr>" + row.map(value => "<td>" + htmlEscape(value) + "</td>").join("") + "</tr>").join("");
-  const html = \`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
     <style>
       @page{size:A4;margin:15mm}
       *{box-sizing:border-box}
@@ -302,11 +302,11 @@ async function makePdf(env, title, subtitle, headers, rows) {
       tbody tr:nth-child(even){background:#f5f7fa}
       footer{margin-top:22px;border-top:1px solid #d8dee8;padding-top:10px;text-align:center;color:#667085;font-size:10px}
     </style></head><body>
-    <header><h1>Stock Pro | \${htmlEscape(title)}</h1><div class="sub">نظام إدارة المحلات والمخزون</div></header>
-    <div class="meta">\${htmlEscape(subtitle)} · تاريخ الإنشاء: \${new Date().toLocaleString("ar-DZ")}</div>
-    <table><thead><tr>\${headers.map(h=>"<th>"+htmlEscape(h)+"</th>").join("")}</tr></thead><tbody>\${tableRows}</tbody></table>
+    <header><h1>Stock Pro | ${htmlEscape(title)}</h1><div class="sub">نظام إدارة المحلات والمخزون</div></header>
+    <div class="meta">${htmlEscape(subtitle)} · تاريخ الإنشاء: ${new Date().toLocaleString("ar-DZ")}</div>
+    <table><thead><tr>${headers.map(h=>"<th>"+htmlEscape(h)+"</th>").join("")}</tr></thead><tbody>${tableRows}</tbody></table>
     <footer>تم إنشاء هذا التقرير بواسطة Stock Pro</footer>
-    </body></html>\`;
+    </body></html>`;
   const result = await env.BROWSER.quickAction("pdf", {
     html,
     pdfOptions: { format: "A4", printBackground: true, preferCSSPageSize: true, displayHeaderFooter: true,
