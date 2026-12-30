@@ -689,11 +689,11 @@ async function invoicesCommand(input, env) {
   const shown = invoices.slice(0, 12);
   const lines = shown.map((s,i) => {
     const date = s.date ? s.date.toLocaleString("ar-DZ", { timeZone: "Africa/Algiers", dateStyle: "short", timeStyle: "short" }) : "—";
-    return (i+1) + ". " + s.invoiceNo + "\\n" + "🏬 " + s.branch + " · 👤 " + s.worker + "\\n" +
+    return (i+1) + ". " + s.invoiceNo + "\n" + "🏬 " + s.branch + " · 👤 " + s.worker + "\n" +
       "📅 " + date + " · 📦 " + s.units + " قطعة · 💰 " + s.total.toLocaleString("ar-DZ") + " دج";
   });
-  return reply(env, input.chatId, "🧾 أحدث الفواتير (" + invoices.length + " إجمالاً)\\n\\n" + lines.join("\\n\\n") +
-    (invoices.length > shown.length ? "\\n\\n… لعرض تقرير كامل استخدم /sales_pdf." : ""));
+  return reply(env, input.chatId, "🧾 أحدث الفواتير (" + invoices.length + " إجمالاً)\n\n" + lines.join("\n\n") +
+    (invoices.length > shown.length ? "\n\n… لعرض تقرير كامل استخدم /sales_pdf." : ""));
 }
 async function performanceCommand(input, env) {
   const who = await linkedIdentity(input, env);
@@ -758,7 +758,7 @@ async function askCommand(input,env) {
   return reply(env,input.chatId,"أستطيع تحليل بيانات متجرك. جرّب:\n• ما المنتجات المنخفضة؟\n• كم مبيعات اليوم؟\n• كم مبيعات هذا الشهر؟\n• ما أفضل فرع؟\n• ما المنتجات الأكثر مبيعاً؟");
 }
 function helpMessage() {
-  return "🤖 أوامر Stock Pro | المساعد الذكي:\n/start — بدء الاستخدام\n/help — قائمة الأوامر\n/unlink — إلغاء الربط\n/account — حالة الربط\n/products — المنتجات حسب الفروع\n/stock — حالة المخزون\n/lowstock — المنتجات المنخفضة\n/inventory_pdf — تقرير المخزون PDF\n/sales_pdf — تقرير المبيعات PDF (المدير)\n/daily — ملخص مبيعات اليوم (المدير)\n/monthly — ملخص مبيعات الشهر (المدير)\n/performance — أداء الفروع (المدير)\n/insights — تحليل ذكي للمتجر (المدير)\n/ask سؤالك — اسأل المساعد\n/branches — قائمة الفروع (المدير).";
+  return "🤖 أوامر Stock Pro | المساعد الذكي:\n/start — بدء الاستخدام\n/help — قائمة الأوامر\n/unlink — إلغاء الربط\n/account — حالة الربط\n/products — المنتجات حسب الفروع\n/stock — حالة المخزون\n/lowstock — المنتجات المنخفضة\n/inventory_pdf — تقرير المخزون PDF\n/sales_pdf — تقرير المبيعات PDF (المدير)\n/daily — ملخص مبيعات اليوم (المدير)\n/monthly — ملخص مبيعات الشهر (المدير)\n/invoices — أحدث الفواتير (المدير)\n/performance — أداء الفروع (المدير)\n/insights — تحليل ذكي للمتجر (المدير)\n/ask سؤالك — اسأل المساعد\n/branches — قائمة الفروع (المدير).";
 }
 
 async function handleUpdate(update, env) {
