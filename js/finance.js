@@ -1,56 +1,106 @@
-/* Stock Pro Finance: worker debt registration and manager oversight. */
+/* Stock Pro Finance: branch debts, manager oversight and automatic closure on full payment. */
 const Finance = {
   ref(name) {
     if (Auth.role !== "manager" || !Auth.uid()) throw new Error("الإدارة المالية للمدير فقط");
     return db.collection("users").doc(Auth.uid()).collection(name);
   },
+  branchRef(branchId, name) {
+    if (!Auth.uid() || !branchId) throw new Error("الفرع غير محدد");
+    if (Auth.role === "worker" && branchId !== Auth.branchId) throw new Error("لا يمكنك التسجيل خارج فرعك");
+    return db.collection("users").doc(Auth.uid()).collection("branches").doc(branchId).collection(name);
+  },
+  debts: [],
+  cash: [],
   async load() {
     if (Auth.role !== "manager") return;
     try {
-      const [debtsSnap, cashSnap] = await Promise.all([
-        this.ref("customerDebts").orderBy("createdAt", "desc").get(),
+      const branchesSnap = await db.collection("users").doc(Auth.uid()).collection("branches").get();
+      const branchRows = await Promise.all(branchesSnap.docs.map(async branchDoc => {
+        const snap = await branchDoc.ref.collection("customerDebts").get();
+        return snap.docs.map(d => ({ id:d.id, ...d.data(), branchId:branchDoc.id, branchName:branchDoc.data().name || branchDoc.id, debtPath:"branch" }));
+      }));
+      const [legacySnap, cashSnap] = await Promise.all([
+        this.ref("customerDebts").get(),
         this.ref("cashLedger").orderBy("date", "desc").limit(300).get()
       ]);
-      this.debts = debtsSnap.docs.map(d => ({id:d.id,...d.data()}));
+      const legacy = legacySnap.docs.map(d => ({ id:d.id, ...d.data(), branchName:"سجل سابق", debtPath:"legacy" }));
+      this.debts = [...branchRows.flat(), ...legacy].sort((a,b) => String(b.date || "").localeCompare(String(a.date || "")));
       this.cash = cashSnap.docs.map(d => ({id:d.id,...d.data()})).filter(x => x.direction === "in" || x.direction === "out");
       this.render();
     } catch (e) { UI.toast(Auth.mapError(e), "error"); }
   },
-  debts: [], cash: [],
   async addDebt(e) {
     e.preventDefault();
-    const name = document.getElementById("finance-debtor").value.trim();
-    const amount = Number(document.getElementById("finance-debt-amount").value);
-    const note = document.getElementById("finance-debt-note").value.trim();
+    if (Auth.role !== "worker" || !Auth.branchId) return UI.toast("تسجيل الديون متاح للعامل في فرعه فقط", "error");
+    const name = document.getElementById("worker-debtor").value.trim();
+    const amount = Number(document.getElementById("worker-debt-amount").value);
+    const note = document.getElementById("worker-debt-note").value.trim();
     if (!name || !Number.isFinite(amount) || amount <= 0) return UI.toast("أدخل اسم الزبون ومبلغاً صحيحاً", "error");
     try {
+      const branchSnap = await db.collection("users").doc(Auth.uid()).collection("branches").doc(Auth.branchId).get();
+      const branchName = branchSnap.exists ? (branchSnap.data().name || Auth.branchId) : Auth.branchId;
+      const workerName = Auth.profile?.employeeName || Auth.currentUser?.email || "عامل";
       const now = new Date().toISOString();
-      const ref = await this.ref("customerDebts").add({customerName:name, originalAmount:amount, paidAmount:0, remainingAmount:amount, note, status:"open", createdAt:firebase.firestore.FieldValue.serverTimestamp(), date:now});
-      e.target.reset(); UI.toast("تم تسجيل الدين", "success"); await this.load();
+      const payload = {
+        customerName:name, originalAmount:amount, paidAmount:0, remainingAmount:amount,
+        note, status:"open", branchId:Auth.branchId, branchName,
+        workerUid:Auth.currentUser.uid, workerName,
+        createdAt:firebase.firestore.FieldValue.serverTimestamp(), date:now
+      };
+      const ref = await this.branchRef(Auth.branchId, "customerDebts").add(payload);
+      e.target.reset();
+      UI.toast("تم تسجيل الدين وإبلاغ المدير", "success");
+      if (typeof TelegramAlert !== "undefined") {
+        await TelegramAlert.send({ branchId:Auth.branchId, action:"تسجيل دين جديد", debtId:ref.id });
+      }
     } catch (err) { UI.toast(Auth.mapError(err), "error"); }
   },
   async payDebt(id) {
+    if (Auth.role !== "manager") return UI.toast("التسديد متاح للمدير فقط", "error");
     const debt = this.debts.find(x=>x.id===id); if (!debt) return;
     const raw = prompt("المبلغ المدفوع الآن (المتبقي: "+UI.money(debt.remainingAmount)+")");
     if (raw===null) return;
     const amount = Number(raw);
     if (!Number.isFinite(amount) || amount<=0 || amount>Number(debt.remainingAmount)) return UI.toast("المبلغ غير صحيح أو يتجاوز الدين المتبقي", "error");
     try {
-      const now = new Date().toISOString(), debtRef=this.ref("customerDebts").doc(id), paymentRef=this.ref("debtPayments").doc(), cashRef=this.ref("cashLedger").doc();
-      await db.runTransaction(async tx=>{
-        const snap=await tx.get(debtRef); if(!snap.exists) throw new Error("الدين غير موجود");
-        const d=snap.data(), remain=Number(d.remainingAmount)||0;
-        if(amount>remain) throw new Error("تم تحديث الدين؛ أعد المحاولة");
-        const paid=(Number(d.paidAmount)||0)+amount, left=Math.max(0,remain-amount);
-        tx.update(debtRef,{paidAmount:paid,remainingAmount:left,status:left===0?"paid":"partial",updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
-        tx.set(paymentRef,{debtId:id,customerName:d.customerName,amount,date:now,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-        tx.set(cashRef,{type:"debt_payment",direction:"in",amount,date:now,debtId:id,description:"تسديد دين · "+d.customerName,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+      const now = new Date().toISOString();
+      const debtCol = debt.debtPath === "branch" ? this.branchRef(debt.branchId, "customerDebts") : this.ref("customerDebts");
+      const paymentCol = debt.debtPath === "branch" ? this.branchRef(debt.branchId, "debtPayments") : this.ref("debtPayments");
+      const debtRef = debtCol.doc(id), paymentRef = paymentCol.doc(), cashRef = this.ref("cashLedger").doc();
+      let paymentDetails = null;
+      await db.runTransaction(async tx => {
+        const snap = await tx.get(debtRef);
+        if (!snap.exists) throw new Error("الدين غير موجود أو تم تسديده مسبقاً");
+        const d = snap.data(), remain = Number(d.remainingAmount) || 0;
+        if (amount > remain || remain <= 0) throw new Error("تم تحديث الدين؛ أعد المحاولة");
+        const paid = (Number(d.paidAmount) || 0) + amount;
+        const left = Math.max(0, remain - amount);
+        paymentDetails = { customerName:d.customerName || debt.customerName, left, branchId:d.branchId || debt.branchId || "" };
+        if (left === 0) tx.delete(debtRef);
+        else tx.update(debtRef, { paidAmount:paid, remainingAmount:left, status:"partial", updatedAt:firebase.firestore.FieldValue.serverTimestamp() });
+        tx.set(paymentRef, {
+          debtId:id, customerName:d.customerName || "", amount, remainingAfter:left,
+          branchId:d.branchId || debt.branchId || "", workerUid:d.workerUid || "",
+          workerName:d.workerName || "", date:now,
+          createdAt:firebase.firestore.FieldValue.serverTimestamp(),
+          status:left === 0 ? "paid_full" : "partial"
+        });
+        tx.set(cashRef, {
+          type:"debt_payment", direction:"in", amount, date:now, debtId:id,
+          description:"تسديد دين · "+(d.customerName || ""),
+          createdAt:firebase.firestore.FieldValue.serverTimestamp()
+        });
       });
-      UI.toast("تم تسجيل التسديد", "success"); await this.load();
-    } catch(err){UI.toast(Auth.mapError(err),"error");}
+      UI.toast(paymentDetails?.left === 0 ? "تم التسديد الكامل وحذف الدين من القائمة مع حفظ سجل التسديد" : "تم تسجيل التسديد الجزئي", "success");
+      if (paymentDetails?.branchId && typeof TelegramAlert !== "undefined") {
+        await TelegramAlert.send({ branchId:paymentDetails.branchId, action:"تسديد دين", details:(paymentDetails.customerName || "زبون")+" · "+UI.money(amount)+" · المتبقي: "+UI.money(paymentDetails.left) });
+      }
+      await this.load();
+    } catch(err) { UI.toast(Auth.mapError(err), "error"); }
   },
   async addCash(e) {
     e.preventDefault();
+    if (Auth.role !== "manager") return;
     const direction=document.getElementById("finance-cash-direction").value;
     const amount=Number(document.getElementById("finance-cash-amount").value);
     const description=document.getElementById("finance-cash-description").value.trim();
@@ -68,7 +118,7 @@ const Finance = {
     if(cash) cash.textContent=UI.money(received-paid);
     if(debt) debt.textContent=UI.money(outstanding);
     const dl=document.getElementById("finance-debts");
-    if(dl) dl.innerHTML=this.debts.length?'<div class="table-wrap"><table><thead><tr><th>الزبون</th><th>أصل الدين</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>'+this.debts.map(d=>'<tr><td>'+UI.esc(d.customerName)+'</td><td>'+UI.money(d.originalAmount)+'</td><td>'+UI.money(d.paidAmount)+'</td><td>'+UI.money(d.remainingAmount)+'</td><td>'+(d.remainingAmount<=0?'مسدد':d.paidAmount>0?'جزئي':'مفتوح')+'</td><td>'+(d.remainingAmount>0?'<button class="btn btn-sm btn-primary" onclick="Finance.payDebt(\''+d.id+'\')">تسجيل تسديد</button>':'—')+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد ديون مسجلة","🤝");
+    if(dl) dl.innerHTML=this.debts.length?'<div class="table-wrap"><table><thead><tr><th>الزبون</th><th>الفرع</th><th>العامل</th><th>أصل الدين</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>'+this.debts.map(d=>'<tr><td>'+UI.esc(d.customerName)+'</td><td>'+UI.esc(d.branchName || "—")+'</td><td>'+UI.esc(d.workerName || "—")+'</td><td>'+UI.money(d.originalAmount)+'</td><td>'+UI.money(d.paidAmount)+'</td><td>'+UI.money(d.remainingAmount)+'</td><td>'+(d.remainingAmount<=0?'مسدد':d.paidAmount>0?'جزئي':'مفتوح')+'</td><td>'+(d.remainingAmount>0?'<button class="btn btn-sm btn-primary" onclick="Finance.payDebt(\''+d.id+'\')">تسجيل تسديد</button>':'—')+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد ديون مسجلة","🤝");
     const cl=document.getElementById("finance-cash-list");
     if(cl) cl.innerHTML=this.cash.length?'<div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>البيان</th><th>داخل</th><th>خارج</th></tr></thead><tbody>'+this.cash.map(x=>'<tr><td>'+UI.formatDate(x.date)+'</td><td>'+UI.esc(x.description||"")+'</td><td>'+(x.direction==="in"?UI.money(x.amount):"—")+'</td><td>'+(x.direction==="out"?UI.money(x.amount):"—")+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد حركات صندوق","💵");
   }
