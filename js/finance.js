@@ -11,20 +11,31 @@ const Finance = {
   },
   debts: [],
   cash: [],
+  payments: [],
   async load() {
     if (Auth.role !== "manager") return;
     try {
       const branchesSnap = await db.collection("users").doc(Auth.uid()).collection("branches").get();
       const branchRows = await Promise.all(branchesSnap.docs.map(async branchDoc => {
-        const snap = await branchDoc.ref.collection("customerDebts").get();
-        return snap.docs.map(d => ({ id:d.id, ...d.data(), branchId:branchDoc.id, branchName:branchDoc.data().name || branchDoc.id, debtPath:"branch" }));
+        const [debtsSnap, paymentsSnap] = await Promise.all([
+          branchDoc.ref.collection("customerDebts").get(),
+          branchDoc.ref.collection("debtPayments").get()
+        ]);
+        const branchName = branchDoc.data().name || branchDoc.id;
+        return {
+          debts: debtsSnap.docs.map(d => ({ id:d.id, ...d.data(), branchId:branchDoc.id, branchName, debtPath:"branch" })),
+          payments: paymentsSnap.docs.map(d => ({ id:d.id, ...d.data(), branchId:branchDoc.id, branchName }))
+        };
       }));
-      const [legacySnap, cashSnap] = await Promise.all([
+      const [legacySnap, legacyPaymentsSnap, cashSnap] = await Promise.all([
         this.ref("customerDebts").get(),
+        this.ref("debtPayments").get(),
         this.ref("cashLedger").orderBy("date", "desc").limit(300).get()
       ]);
       const legacy = legacySnap.docs.map(d => ({ id:d.id, ...d.data(), branchName:"سجل سابق", debtPath:"legacy" }));
-      this.debts = [...branchRows.flat(), ...legacy].sort((a,b) => String(b.date || "").localeCompare(String(a.date || "")));
+      const legacyPayments = legacyPaymentsSnap.docs.map(d => ({ id:d.id, ...d.data(), branchName:"سجل سابق" }));
+      this.debts = [...branchRows.flatMap(x => x.debts), ...legacy].sort((a,b) => String(b.date || "").localeCompare(String(a.date || "")));
+      this.payments = [...branchRows.flatMap(x => x.payments), ...legacyPayments].sort((a,b) => String(b.date || "").localeCompare(String(a.date || "")));
       this.cash = cashSnap.docs.map(d => ({id:d.id,...d.data()})).filter(x => x.direction === "in" || x.direction === "out");
       this.render();
     } catch (e) { UI.toast(Auth.mapError(e), "error"); }
@@ -119,6 +130,8 @@ const Finance = {
     if(debt) debt.textContent=UI.money(outstanding);
     const dl=document.getElementById("finance-debts");
     if(dl) dl.innerHTML=this.debts.length?'<div class="table-wrap"><table><thead><tr><th>الزبون</th><th>الفرع</th><th>العامل</th><th>أصل الدين</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>'+this.debts.map(d=>'<tr><td>'+UI.esc(d.customerName)+'</td><td>'+UI.esc(d.branchName || "—")+'</td><td>'+UI.esc(d.workerName || "—")+'</td><td>'+UI.money(d.originalAmount)+'</td><td>'+UI.money(d.paidAmount)+'</td><td>'+UI.money(d.remainingAmount)+'</td><td>'+(d.remainingAmount<=0?'مسدد':d.paidAmount>0?'جزئي':'مفتوح')+'</td><td>'+(d.remainingAmount>0?'<button class="btn btn-sm btn-primary" onclick="Finance.payDebt(\''+d.id+'\')">تسجيل تسديد</button>':'—')+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد ديون مسجلة","🤝");
+    const ph=document.getElementById("finance-payment-history");
+    if(ph) ph.innerHTML=this.payments.length?'<div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الزبون</th><th>الفرع</th><th>العامل</th><th>المبلغ المسدد</th><th>المتبقي بعد التسديد</th><th>الحالة</th></tr></thead><tbody>'+this.payments.map(p=>'<tr><td>'+UI.formatDate(p.date)+'</td><td>'+UI.esc(p.customerName||"")+'</td><td>'+UI.esc(p.branchName||"—")+'</td><td>'+UI.esc(p.workerName||"—")+'</td><td>'+UI.money(p.amount)+'</td><td>'+UI.money(p.remainingAfter||0)+'</td><td>'+(p.status==="paid_full"?"تسديد كامل":"جزئي")+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد تسديدات محفوظة","💳");
     const cl=document.getElementById("finance-cash-list");
     if(cl) cl.innerHTML=this.cash.length?'<div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>البيان</th><th>داخل</th><th>خارج</th></tr></thead><tbody>'+this.cash.map(x=>'<tr><td>'+UI.formatDate(x.date)+'</td><td>'+UI.esc(x.description||"")+'</td><td>'+(x.direction==="in"?UI.money(x.amount):"—")+'</td><td>'+(x.direction==="out"?UI.money(x.amount):"—")+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد حركات صندوق","💵");
   }
