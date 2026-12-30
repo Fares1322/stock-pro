@@ -15,6 +15,11 @@ const Finance = {
   workerDebts: [],
   workerDebtHistory: [],
   workerPayments: [],
+  workerSearch: "",
+  managerSearch: "",
+  setWorkerSearch(value) { this.workerSearch = String(value || "").trim().toLocaleLowerCase(); this.renderWorker(); },
+  setManagerSearch(value) { this.managerSearch = String(value || "").trim().toLocaleLowerCase(); this.render(); },
+  matchesSearch(values, query) { return !query || values.some(value => String(value ?? "").toLocaleLowerCase().includes(query)); },
   async loadWorker() {
     if (Auth.role !== "worker" || !Auth.branchId) {
       UI.toast("تعذر تحديد حساب العامل أو الفرع", "error");
@@ -106,9 +111,11 @@ const Finance = {
     const countEl=document.getElementById("worker-debtor-count");
     if(totalEl) totalEl.textContent=UI.money(total);
     if(countEl) countEl.textContent=count.toLocaleString("ar-DZ");
+    const query=this.workerSearch || "";
+    const visibleDebts=debts.filter(d=>this.matchesSearch([d.customerName,d.customerPhone,d.note],query));
     const host=document.getElementById("worker-debts-list");
-    if(host) host.innerHTML=debts.length?'<div class="table-wrap"><table><thead><tr><th>الزبون</th><th>أصل الدين</th><th>المسدّد</th><th>المتبقي</th><th>تسجيل سداد</th></tr></thead><tbody>'+
-      debts.map(d=>'<tr><td>'+UI.esc(d.customerName||"—")+'</td><td>'+UI.money(d.originalAmount)+'</td><td>'+UI.money(d.paidAmount||0)+'</td><td>'+UI.money(d.remainingAmount)+'</td><td><div class="debt-payment-control"><input id="worker-payment-'+UI.esc(d.id)+'" type="number" min="0.01" max="'+Number(d.remainingAmount)+'" step="0.01" placeholder="مبلغ السداد" style="width:120px"><button class="btn btn-sm btn-primary" type="button" data-debt-id="'+UI.esc(d.id)+'" onclick="Finance.payWorkerDebt(this.dataset.debtId)">تأكيد</button></div></td></tr>').join("")+
+    if(host) host.innerHTML=visibleDebts.length?'<div class="table-wrap"><table><thead><tr><th>الزبون</th><th>أصل الدين</th><th>المسدّد</th><th>المتبقي</th><th>تسجيل سداد</th></tr></thead><tbody>'+
+      visibleDebts.map(d=>'<tr><td>'+UI.esc(d.customerName||"—")+'</td><td>'+UI.money(d.originalAmount)+'</td><td>'+UI.money(d.paidAmount||0)+'</td><td>'+UI.money(d.remainingAmount)+'</td><td><div class="debt-payment-control"><input id="worker-payment-'+UI.esc(d.id)+'" type="number" min="0.01" max="'+Number(d.remainingAmount)+'" step="0.01" placeholder="مبلغ السداد" style="width:120px"><button class="btn btn-sm btn-primary" type="button" data-debt-id="'+UI.esc(d.id)+'" onclick="Finance.payWorkerDebt(this.dataset.debtId)">تأكيد</button></div></td></tr>').join("")+
       '</tbody></table></div>':UI.emptyState("لا توجد ديون متبقية","🤝");
     const history=document.getElementById("worker-debt-history");
     if(history) {
@@ -122,7 +129,7 @@ const Finance = {
         amount:Number(p.amount)||0, remaining:Number(p.remainingAfter)||0,
         status:p.status==="paid_full"?"اكتمل السداد":"سداد جزئي"
       }));
-      const rows=[...debtRows,...paymentRows].sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
+      const rows=[...debtRows.map((r,i)=>({...r,phone:(this.workerDebtHistory||[])[i]?.customerPhone||""})),...paymentRows.map(p=>({...p,phone:(this.workerDebtHistory||[]).find(d=>d.id===p.debtId)?.customerPhone||""}))].filter(r=>this.matchesSearch([r.customer,r.phone],this.workerSearch||"")).sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
       history.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>العملية</th><th>الزبون</th><th>المبلغ</th><th>المتبقي</th><th>الحالة</th></tr></thead><tbody>'+
         rows.map(r=>'<tr><td>'+UI.formatDate(r.date)+'</td><td>'+UI.esc(r.kind)+'</td><td>'+UI.esc(r.customer)+'</td><td>'+UI.money(r.amount)+'</td><td>'+UI.money(r.remaining)+'</td><td>'+UI.esc(r.status)+'</td></tr>').join("")+
         '</tbody></table></div>':UI.emptyState("لا يوجد سجل ديون أو سداد بعد","📒");
@@ -247,10 +254,13 @@ const Finance = {
     const cash=document.getElementById("finance-cash-balance"), debt=document.getElementById("finance-debt-total");
     if(cash) cash.textContent=UI.money(received-paid);
     if(debt) debt.textContent=UI.money(outstanding);
+    const query=this.managerSearch || "";
+    const visibleDebts=this.debts.filter(d=>this.matchesSearch([d.customerName,d.customerPhone,d.branchName,d.workerName,d.note],query));
+    const visiblePayments=this.payments.filter(p=>this.matchesSearch([p.customerName,p.customerPhone,p.branchName,p.workerName],query));
     const dl=document.getElementById("finance-debts");
-    if(dl) dl.innerHTML=this.debts.length?'<div class="table-wrap"><table><thead><tr><th>الزبون</th><th>الفرع</th><th>العامل</th><th>أصل الدين</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>'+this.debts.map(d=>'<tr><td>'+UI.esc(d.customerName)+'</td><td>'+UI.esc(d.branchName || "—")+'</td><td>'+UI.esc(d.workerName || "—")+'</td><td>'+UI.money(d.originalAmount)+'</td><td>'+UI.money(d.paidAmount)+'</td><td>'+UI.money(d.remainingAmount)+'</td><td>'+(d.remainingAmount<=0?'مسدد':d.paidAmount>0?'جزئي':'مفتوح')+'</td><td>'+(d.remainingAmount>0?'<div class="debt-payment-control"><input id="debt-payment-'+UI.esc(d.id)+'" type="number" min="0.01" max="'+Number(d.remainingAmount)+'" step="0.01" placeholder="مبلغ التسديد" style="width:120px" /><button class="btn btn-sm btn-primary" data-debt-id="'+UI.esc(d.id)+'" onclick="Finance.payDebt(this.dataset.debtId)">تأكيد التسديد</button></div>':'—')+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد ديون مسجلة","🤝");
+    if(dl) dl.innerHTML=visibleDebts.length?'<div class="table-wrap"><table><thead><tr><th>الزبون</th><th>الفرع</th><th>العامل</th><th>أصل الدين</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>'+visibleDebts.map(d=>'<tr><td>'+UI.esc(d.customerName)+'</td><td>'+UI.esc(d.branchName || "—")+'</td><td>'+UI.esc(d.workerName || "—")+'</td><td>'+UI.money(d.originalAmount)+'</td><td>'+UI.money(d.paidAmount)+'</td><td>'+UI.money(d.remainingAmount)+'</td><td>'+(d.remainingAmount<=0?'مسدد':d.paidAmount>0?'جزئي':'مفتوح')+'</td><td>'+(d.remainingAmount>0?'<div class="debt-payment-control"><input id="debt-payment-'+UI.esc(d.id)+'" type="number" min="0.01" max="'+Number(d.remainingAmount)+'" step="0.01" placeholder="مبلغ التسديد" style="width:120px" /><button class="btn btn-sm btn-primary" data-debt-id="'+UI.esc(d.id)+'" onclick="Finance.payDebt(this.dataset.debtId)">تأكيد التسديد</button></div>':'—')+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد ديون مسجلة","🤝");
     const ph=document.getElementById("finance-payment-history");
-    if(ph) ph.innerHTML=this.payments.length?'<div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الزبون</th><th>الفرع</th><th>العامل</th><th>المبلغ المسدد</th><th>المتبقي بعد التسديد</th><th>الحالة</th></tr></thead><tbody>'+this.payments.map(p=>'<tr><td>'+UI.formatDate(p.date)+'</td><td>'+UI.esc(p.customerName||"")+'</td><td>'+UI.esc(p.branchName||"—")+'</td><td>'+UI.esc(p.workerName||"—")+'</td><td>'+UI.money(p.amount)+'</td><td>'+UI.money(p.remainingAfter||0)+'</td><td>'+(p.status==="paid_full"?"تسديد كامل":"جزئي")+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد تسديدات محفوظة","💳");
+    if(ph) ph.innerHTML=visiblePayments.length?'<div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الزبون</th><th>الفرع</th><th>العامل</th><th>المبلغ المسدد</th><th>المتبقي بعد التسديد</th><th>الحالة</th></tr></thead><tbody>'+visiblePayments.map(p=>'<tr><td>'+UI.formatDate(p.date)+'</td><td>'+UI.esc(p.customerName||"")+'</td><td>'+UI.esc(p.branchName||"—")+'</td><td>'+UI.esc(p.workerName||"—")+'</td><td>'+UI.money(p.amount)+'</td><td>'+UI.money(p.remainingAfter||0)+'</td><td>'+(p.status==="paid_full"?"تسديد كامل":"جزئي")+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد تسديدات محفوظة","💳");
     const cl=document.getElementById("finance-cash-list");
     if(cl) cl.innerHTML=this.cash.length?'<div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>البيان</th><th>داخل</th><th>خارج</th></tr></thead><tbody>'+this.cash.map(x=>'<tr><td>'+UI.formatDate(x.date)+'</td><td>'+UI.esc(x.description||"")+'</td><td>'+(x.direction==="in"?UI.money(x.amount):"—")+'</td><td>'+(x.direction==="out"?UI.money(x.amount):"—")+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد حركات صندوق","💵");
   }
