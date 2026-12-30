@@ -54,7 +54,10 @@ const Reports = {
       const totalPurchases = purchases.reduce((s, x) => s + (x.total || 0), 0);
       const totalExpenses = expenses.reduce((s, x) => s + (x.amount || 0), 0);
       const grossProfit = totalSales - costOfGoods;
-      const netProfit = grossProfit - totalExpenses;
+      const outstandingDebts = await Database.getOutstandingDebtTotal(
+        Auth.role === "worker" ? Auth.branchId : (typeof Branches !== "undefined" ? Branches.activeId : null)
+      );
+      const netProfit = grossProfit - totalExpenses - outstandingDebts;
 
       // Top products
       const soldMap = {};
@@ -79,6 +82,7 @@ const Reports = {
         totalExpenses,
         grossProfit,
         netProfit,
+        outstandingDebts,
         topProducts,
         lowStock,
         sales,
@@ -105,7 +109,7 @@ const Reports = {
         <div class="stat-card"><div class="stat-label">${t("costOfGoods")}</div><div class="stat-value">${UI.money(d.costOfGoods)}</div></div>
         <div class="stat-card"><div class="stat-label">${t("grossProfit")}</div><div class="stat-value ${d.grossProfit >= 0 ? "text-success" : "text-danger"}">${UI.money(d.grossProfit)}</div></div>
         <div class="stat-card"><div class="stat-label">${t("expenses")}</div><div class="stat-value">${UI.money(d.totalExpenses)}</div></div>
-        <div class="stat-card highlight"><div class="stat-label">${t("netProfit")}</div><div class="stat-value ${d.netProfit >= 0 ? "text-success" : "text-danger"}">${UI.money(d.netProfit)}</div></div>
+        <div class="stat-card highlight"><div class="stat-label">${t("netProfit")}</div><div class="stat-value ${d.netProfit >= 0 ? "text-success" : "text-danger"}">${UI.money(d.netProfit)}</div><small class="muted">بعد خصم الديون المتبقية: ${UI.money(d.outstandingDebts)}</small></div>
         <div class="stat-card"><div class="stat-label">${t("purchases")}</div><div class="stat-value">${UI.money(d.totalPurchases)}</div></div>
       </div>
 

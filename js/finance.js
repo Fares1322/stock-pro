@@ -13,6 +13,7 @@ const Finance = {
   cash: [],
   payments: [],
   workerDebts: [],
+  workerDebtHistory: [],
   workerPayments: [],
   async loadWorker() {
     if (Auth.role !== "worker" || !Auth.branchId) {
@@ -25,14 +26,17 @@ const Finance = {
       // Load debts independently. A failure reading the optional payment history
       // must never hide the debt list.
       const debtsSnap = await this.branchRef(Auth.branchId, "customerDebts").get();
-      this.workerDebts = debtsSnap.docs.map(d => ({id:d.id,...d.data()}))
-        .filter(d => Number(d.remainingAmount ?? d.originalAmount ?? 0) > 0)
+      this.workerDebtHistory = debtsSnap.docs.map(d => ({id:d.id,...d.data()}))
         .sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
+      this.workerDebts = this.workerDebtHistory
+        .filter(d => Number(d.remainingAmount ?? d.originalAmount ?? 0) > 0);
       this.renderWorker();
       // Payment history is not required to render the active debtors list.
       try {
         const paymentsSnap = await this.branchRef(Auth.branchId, "debtPayments").get();
-        this.workerPayments = paymentsSnap.docs.map(d=>({id:d.id,...d.data()}));
+        this.workerPayments = paymentsSnap.docs.map(d=>({id:d.id,...d.data()}))
+          .sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
+        this.renderWorker();
       } catch (paymentError) {
         this.workerPayments = [];
         console.warn("Worker debt payment history unavailable:", paymentError);
@@ -103,10 +107,26 @@ const Finance = {
     if(totalEl) totalEl.textContent=UI.money(total);
     if(countEl) countEl.textContent=count.toLocaleString("ar-DZ");
     const host=document.getElementById("worker-debts-list");
-    if(!host) return;
-    host.innerHTML=debts.length?'<div class="table-wrap"><table><thead><tr><th>الزبون</th><th>أصل الدين</th><th>المسدّد</th><th>المتبقي</th><th>تسجيل سداد</th></tr></thead><tbody>'+
+    if(host) host.innerHTML=debts.length?'<div class="table-wrap"><table><thead><tr><th>الزبون</th><th>أصل الدين</th><th>المسدّد</th><th>المتبقي</th><th>تسجيل سداد</th></tr></thead><tbody>'+
       debts.map(d=>'<tr><td>'+UI.esc(d.customerName||"—")+'</td><td>'+UI.money(d.originalAmount)+'</td><td>'+UI.money(d.paidAmount||0)+'</td><td>'+UI.money(d.remainingAmount)+'</td><td><div class="debt-payment-control"><input id="worker-payment-'+UI.esc(d.id)+'" type="number" min="0.01" max="'+Number(d.remainingAmount)+'" step="0.01" placeholder="مبلغ السداد" style="width:120px"><button class="btn btn-sm btn-primary" type="button" data-debt-id="'+UI.esc(d.id)+'" onclick="Finance.payWorkerDebt(this.dataset.debtId)">تأكيد</button></div></td></tr>').join("")+
       '</tbody></table></div>':UI.emptyState("لا توجد ديون متبقية","🤝");
+    const history=document.getElementById("worker-debt-history");
+    if(history) {
+      const debtRows=(this.workerDebtHistory||[]).map(d=>({
+        date:d.date, kind:"تسجيل دين", customer:d.customerName||"—",
+        amount:Number(d.originalAmount)||0, remaining:Number(d.remainingAmount)||0,
+        status:Number(d.remainingAmount)<=0?"مسدد بالكامل":Number(d.paidAmount)>0?"سداد جزئي":"مفتوح"
+      }));
+      const paymentRows=(this.workerPayments||[]).map(p=>({
+        date:p.date, kind:"دفعة سداد", customer:p.customerName||"—",
+        amount:Number(p.amount)||0, remaining:Number(p.remainingAfter)||0,
+        status:p.status==="paid_full"?"اكتمل السداد":"سداد جزئي"
+      }));
+      const rows=[...debtRows,...paymentRows].sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
+      history.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>العملية</th><th>الزبون</th><th>المبلغ</th><th>المتبقي</th><th>الحالة</th></tr></thead><tbody>'+
+        rows.map(r=>'<tr><td>'+UI.formatDate(r.date)+'</td><td>'+UI.esc(r.kind)+'</td><td>'+UI.esc(r.customer)+'</td><td>'+UI.money(r.amount)+'</td><td>'+UI.money(r.remaining)+'</td><td>'+UI.esc(r.status)+'</td></tr>').join("")+
+        '</tbody></table></div>':UI.emptyState("لا يوجد سجل ديون أو سداد بعد","📒");
+    }
   },
   async load() {
     if (Auth.role !== "manager") return;

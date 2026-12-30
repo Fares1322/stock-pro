@@ -159,7 +159,7 @@ const Dashboard = {
       const note = document.getElementById("daily-overview-note");
       if (note) note.textContent = report.missingCostInvoices
         ? "تنبيه: تكلفة البضاعة غير متوفرة لـ " + report.missingCostInvoices + " فاتورة؛ لذلك صافي الربح غير مكتمل."
-        : "صافي الربح = المبيعات − تكلفة البضاعة المباعة − مصاريف اليوم. لا يشمل الديون غير المسجلة.";
+        : "صافي الربح بعد خصم الديون المتبقية: المبيعات − تكلفة البضاعة − المصاريف − الديون غير المسددة (" + UI.money(report.outstandingDebts || 0) + ").";
       const breakdown = document.getElementById("daily-branch-breakdown");
       if (breakdown) breakdown.innerHTML = report.branches.length
         ? '<div class="table-wrap"><table><thead><tr><th>الفرع</th><th>الفواتير</th><th>القطع</th><th>المبيعات</th><th>المصاريف</th></tr></thead><tbody>' +
