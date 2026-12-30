@@ -136,7 +136,7 @@ const Finance = {
     }
   },
   async load() {
-    if (Auth.role !== "manager") return;
+    return UI.toast("هذه الصفحة للعرض فقط؛ لا يمكن تسجيل حركات من حساب المدير", "error");
     try {
       const branchesSnap = await db.collection("users").doc(Auth.uid()).collection("branches").get();
       const branchRows = await Promise.all(branchesSnap.docs.map(async branchDoc => {
@@ -154,14 +154,11 @@ const Finance = {
         this.ref("customerDebts").get(),
         this.ref("debtPayments").get()
       ]);
-      let cashSnap = null;
-      try { cashSnap = await this.ref("cashLedger").orderBy("date", "desc").limit(300).get(); }
-      catch (cashError) { console.warn("Cash ledger unavailable; debt records will still load:", cashError); }
       const legacy = legacySnap.docs.map(d => ({ id:d.id, ...d.data(), branchName:"سجل سابق", debtPath:"legacy" }));
       const legacyPayments = legacyPaymentsSnap.docs.map(d => ({ id:d.id, ...d.data(), branchName:"سجل سابق" }));
       this.debts = [...branchRows.flatMap(x => x.debts), ...legacy].sort((a,b) => String(b.date || "").localeCompare(String(a.date || "")));
       this.payments = [...branchRows.flatMap(x => x.payments), ...legacyPayments].sort((a,b) => String(b.date || "").localeCompare(String(a.date || "")));
-      this.cash = cashSnap ? cashSnap.docs.map(d => ({id:d.id,...d.data()})).filter(x => x.direction === "in" || x.direction === "out") : [];
+      this.cash = [];
       this.render();
     } catch (e) { UI.toast(Auth.mapError(e), "error"); }
   },
@@ -195,7 +192,7 @@ const Finance = {
     } catch (err) { UI.toast(Auth.mapError(err), "error"); }
   },
   async payDebt(id) {
-    if (Auth.role !== "manager") return UI.toast("التسديد متاح للمدير فقط", "error");
+    return UI.toast("هذه الصفحة للعرض فقط؛ تسجيل الدين والسداد من حساب العامل", "error");
     const debt = this.debts.find(x=>x.id===id); if (!debt) return;
     // Android WebViews may block window.prompt; collect payment in the page itself.
     const field = document.getElementById("debt-payment-" + id);
@@ -251,19 +248,14 @@ const Finance = {
   },
   render() {
     const outstanding=this.debts.reduce((s,d)=>s+(Number(d.remainingAmount)||0),0);
-    const received=this.cash.filter(x=>x.direction==="in").reduce((s,x)=>s+(Number(x.amount)||0),0);
-    const paid=this.cash.filter(x=>x.direction==="out").reduce((s,x)=>s+(Number(x.amount)||0),0);
-    const cash=document.getElementById("finance-cash-balance"), debt=document.getElementById("finance-debt-total");
-    if(cash) cash.textContent=UI.money(received-paid);
+    const debt=document.getElementById("finance-debt-total");
     if(debt) debt.textContent=UI.money(outstanding);
     const query=this.managerSearch || "";
     const visibleDebts=this.debts.filter(d=>this.matchesSearch([d.customerName,d.customerPhone,d.branchName,d.workerName,d.note],query));
     const visiblePayments=this.payments.filter(p=>this.matchesSearch([p.customerName,p.customerPhone,p.branchName,p.workerName],query));
     const dl=document.getElementById("finance-debts");
-    if(dl) dl.innerHTML=visibleDebts.length?'<div class="table-wrap"><table><thead><tr><th>الزبون</th><th>الفرع</th><th>العامل</th><th>أصل الدين</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>'+visibleDebts.map(d=>'<tr><td>'+UI.esc(d.customerName)+'</td><td>'+UI.esc(d.branchName || "—")+'</td><td>'+UI.esc(d.workerName || "—")+'</td><td>'+UI.money(d.originalAmount)+'</td><td>'+UI.money(d.paidAmount)+'</td><td>'+UI.money(d.remainingAmount)+'</td><td>'+(d.remainingAmount<=0?'مسدد':d.paidAmount>0?'جزئي':'مفتوح')+'</td><td>'+(d.remainingAmount>0?'<div class="debt-payment-control"><input id="debt-payment-'+UI.esc(d.id)+'" type="number" min="0.01" max="'+Number(d.remainingAmount)+'" step="0.01" placeholder="مبلغ التسديد" style="width:120px" /><button class="btn btn-sm btn-primary" data-debt-id="'+UI.esc(d.id)+'" onclick="Finance.payDebt(this.dataset.debtId)">تأكيد التسديد</button></div>':'—')+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد ديون مسجلة","🤝");
+    if(dl) dl.innerHTML=visibleDebts.length?'<div class="table-wrap"><table><thead><tr><th>الزبون</th><th>الهاتف</th><th>الفرع</th><th>العامل</th><th>أصل الدين</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th></tr></thead><tbody>'+visibleDebts.map(d=>'<tr><td>'+UI.esc(d.customerName||"—")+'</td><td>'+UI.esc(d.customerPhone||"—")+'</td><td>'+UI.esc(d.branchName || "—")+'</td><td>'+UI.esc(d.workerName || "—")+'</td><td>'+UI.money(d.originalAmount)+'</td><td>'+UI.money(d.paidAmount)+'</td><td>'+UI.money(d.remainingAmount)+'</td><td>'+(d.remainingAmount<=0?'مسدد':d.paidAmount>0?'جزئي':'مفتوح')+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد ديون مسجلة","🤝");
     const ph=document.getElementById("finance-payment-history");
     if(ph) ph.innerHTML=visiblePayments.length?'<div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الزبون</th><th>الفرع</th><th>العامل</th><th>المبلغ المسدد</th><th>المتبقي بعد التسديد</th><th>الحالة</th></tr></thead><tbody>'+visiblePayments.map(p=>'<tr><td>'+UI.formatDate(p.date)+'</td><td>'+UI.esc(p.customerName||"")+'</td><td>'+UI.esc(p.branchName||"—")+'</td><td>'+UI.esc(p.workerName||"—")+'</td><td>'+UI.money(p.amount)+'</td><td>'+UI.money(p.remainingAfter||0)+'</td><td>'+(p.status==="paid_full"?"تسديد كامل":"جزئي")+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد تسديدات محفوظة","💳");
-    const cl=document.getElementById("finance-cash-list");
-    if(cl) cl.innerHTML=this.cash.length?'<div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>البيان</th><th>داخل</th><th>خارج</th></tr></thead><tbody>'+this.cash.map(x=>'<tr><td>'+UI.formatDate(x.date)+'</td><td>'+UI.esc(x.description||"")+'</td><td>'+(x.direction==="in"?UI.money(x.amount):"—")+'</td><td>'+(x.direction==="out"?UI.money(x.amount):"—")+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد حركات صندوق","💵");
   }
 };
