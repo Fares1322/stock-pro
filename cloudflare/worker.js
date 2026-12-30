@@ -441,12 +441,12 @@ async function productsCommand(input, env, command) {
     if (remaining <= 0) break;
     const products = group.products.slice(0, remaining);
     remaining -= products.length;
-    sections.push("🏬 " + String(group.name).slice(0, 70) + " (" + group.products.length + ")\\n" +
-      products.map(p => safeProductLine(p, "", command)).join("\\n"));
+    sections.push("🏬 " + String(group.name).slice(0, 70) + " (" + group.products.length + ")\n" +
+      products.map(p => safeProductLine(p, "", command)).join("\n"));
   }
   const shown = Math.min(total, 20);
-  return reply(env, input.chatId, title + " (" + total + " منتج)\\n\\n" + sections.join("\\n\\n") +
-    (total > shown ? "\\n\\n… تم عرض " + shown + " من أصل " + total + " منتجاً." : ""));
+  return reply(env, input.chatId, title + " (" + total + " منتج)\n\n" + sections.join("\n\n") +
+    (total > shown ? "\n\n… تم عرض " + shown + " من أصل " + total + " منتجاً." : ""));
 }
 async function handleUpdate(update, env) {
   const input = parseUpdate(update);
