@@ -69,9 +69,9 @@ const Finance = {
   async payDebt(id) {
     if (Auth.role !== "manager") return UI.toast("التسديد متاح للمدير فقط", "error");
     const debt = this.debts.find(x=>x.id===id); if (!debt) return;
-    const raw = prompt("المبلغ المدفوع الآن (المتبقي: "+UI.money(debt.remainingAmount)+")");
-    if (raw===null) return;
-    const amount = Number(raw);
+    // Android WebViews may block window.prompt; collect payment in the page itself.
+    const field = document.getElementById("debt-payment-" + id);
+    const amount = Number(field ? field.value : 0);
     if (!Number.isFinite(amount) || amount<=0 || amount>Number(debt.remainingAmount)) return UI.toast("المبلغ غير صحيح أو يتجاوز الدين المتبقي", "error");
     try {
       const now = new Date().toISOString();
@@ -129,7 +129,7 @@ const Finance = {
     if(cash) cash.textContent=UI.money(received-paid);
     if(debt) debt.textContent=UI.money(outstanding);
     const dl=document.getElementById("finance-debts");
-    if(dl) dl.innerHTML=this.debts.length?'<div class="table-wrap"><table><thead><tr><th>الزبون</th><th>الفرع</th><th>العامل</th><th>أصل الدين</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>'+this.debts.map(d=>'<tr><td>'+UI.esc(d.customerName)+'</td><td>'+UI.esc(d.branchName || "—")+'</td><td>'+UI.esc(d.workerName || "—")+'</td><td>'+UI.money(d.originalAmount)+'</td><td>'+UI.money(d.paidAmount)+'</td><td>'+UI.money(d.remainingAmount)+'</td><td>'+(d.remainingAmount<=0?'مسدد':d.paidAmount>0?'جزئي':'مفتوح')+'</td><td>'+(d.remainingAmount>0?'<button class="btn btn-sm btn-primary" onclick="Finance.payDebt(\''+d.id+'\')">تسجيل تسديد</button>':'—')+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد ديون مسجلة","🤝");
+    if(dl) dl.innerHTML=this.debts.length?'<div class="table-wrap"><table><thead><tr><th>الزبون</th><th>الفرع</th><th>العامل</th><th>أصل الدين</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>'+this.debts.map(d=>'<tr><td>'+UI.esc(d.customerName)+'</td><td>'+UI.esc(d.branchName || "—")+'</td><td>'+UI.esc(d.workerName || "—")+'</td><td>'+UI.money(d.originalAmount)+'</td><td>'+UI.money(d.paidAmount)+'</td><td>'+UI.money(d.remainingAmount)+'</td><td>'+(d.remainingAmount<=0?'مسدد':d.paidAmount>0?'جزئي':'مفتوح')+'</td><td>'+(d.remainingAmount>0?'<div class="debt-payment-control"><input id="debt-payment-'+UI.esc(d.id)+'" type="number" min="0.01" max="'+Number(d.remainingAmount)+'" step="0.01" placeholder="مبلغ التسديد" style="width:120px" /><button class="btn btn-sm btn-primary" data-debt-id="'+UI.esc(d.id)+'" onclick="Finance.payDebt(this.dataset.debtId)">تأكيد التسديد</button></div>':'—')+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد ديون مسجلة","🤝");
     const ph=document.getElementById("finance-payment-history");
     if(ph) ph.innerHTML=this.payments.length?'<div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الزبون</th><th>الفرع</th><th>العامل</th><th>المبلغ المسدد</th><th>المتبقي بعد التسديد</th><th>الحالة</th></tr></thead><tbody>'+this.payments.map(p=>'<tr><td>'+UI.formatDate(p.date)+'</td><td>'+UI.esc(p.customerName||"")+'</td><td>'+UI.esc(p.branchName||"—")+'</td><td>'+UI.esc(p.workerName||"—")+'</td><td>'+UI.money(p.amount)+'</td><td>'+UI.money(p.remainingAfter||0)+'</td><td>'+(p.status==="paid_full"?"تسديد كامل":"جزئي")+'</td></tr>').join("")+'</tbody></table></div>':UI.emptyState("لا توجد تسديدات محفوظة","💳");
     const cl=document.getElementById("finance-cash-list");
