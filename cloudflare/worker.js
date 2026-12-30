@@ -798,7 +798,7 @@ export default {
         ...(ORIGINS.has(origin) ? {
           "access-control-allow-origin": origin,
           "access-control-allow-methods": "GET, POST, OPTIONS",
-          "access-control-allow-headers": "Authorization, Content-Type",
+          "access-control-allow-headers": "Authorization, Content-Type, Cache-Control",
           "access-control-max-age": "600", "vary": "Origin"
         } : {})
       }});
