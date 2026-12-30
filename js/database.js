@@ -646,6 +646,39 @@ const Database = {
     return list;
   },
 
+  // Manager dashboard totals across all branches; no active branch selection is required.
+  async getManagerDashboardStats() {
+    if (Auth.role !== "manager" || !Auth.uid()) throw new Error("لوحة المتجر متاحة للمدير فقط");
+    const branchesSnap = await db.collection("users").doc(Auth.uid()).collection("branches").get();
+    const result = { products: [], sales: [], totalProducts: 0, totalStock: 0, stockCost: 0, stockValue: 0, lowStockCount: 0, totalSales: 0, netProfit: 0 };
+    for (const branchDoc of branchesSnap.docs) {
+      const branchData = branchDoc.data() || {};
+      if (branchData.active === false) continue;
+      const [productsSnap, salesSnap, expensesSnap] = await Promise.all([
+        branchDoc.ref.collection("products").get(),
+        branchDoc.ref.collection("sales").get(),
+        branchDoc.ref.collection("expenses").get()
+      ]);
+      const products = await Costs.products(productsSnap.docs.map(d => ({ id: d.id, ...d.data(), branchId: branchDoc.id, branchName: branchData.name || branchDoc.id })), branchDoc.id);
+      const sales = await Costs.sales(salesSnap.docs.map(d => ({ id: d.id, ...d.data(), branchId: branchDoc.id, branchName: branchData.name || branchDoc.id })), branchDoc.id);
+      const expenses = expensesSnap.docs.map(d => d.data());
+      result.products.push(...products);
+      result.sales.push(...sales);
+      result.totalProducts += products.length;
+      result.totalStock += products.reduce((sum, p) => sum + (Number(p.quantity) || 0), 0);
+      result.stockCost += products.reduce((sum, p) => sum + (Number(p.quantity) || 0) * (Number(p.buyPrice) || 0), 0);
+      result.stockValue += products.reduce((sum, p) => sum + (Number(p.quantity) || 0) * (Number(p.sellPrice) || 0), 0);
+      result.lowStockCount += products.filter(p => (Number(p.quantity) || 0) <= (p.minStock ?? 5)).length;
+      const salesTotal = sales.reduce((sum, s) => sum + (Number(s.total) || 0), 0);
+      const costsTotal = sales.reduce((sum, s) => sum + (Number(s.cost) || 0), 0);
+      const expensesTotal = expenses.reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+      result.totalSales += salesTotal;
+      result.netProfit += salesTotal - costsTotal - expensesTotal;
+    }
+    result.sales.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+    return result;
+  },
+
   // Manager-only daily summary across active branches; costs stay behind Costs.sales().
   async getManagerDailyOverview() {
     if (Auth.role !== "manager" || !Auth.uid()) throw new Error("ملخص اليوم متاح للمدير فقط");
