@@ -48,7 +48,8 @@ service cloud.firestore {
           allow create: if (can(ownerUid, branchId, 'createProducts') || can(ownerUid, branchId, 'manageProducts'))
             && !('buyPrice' in request.resource.data);
           allow delete: if can(ownerUid, branchId, 'deleteProducts') || can(ownerUid, branchId, 'manageProducts');
-          allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyPrice']) && (
+          // Owners may remove legacy financial fields during the migration; workers may never read or modify them.
+          allow update: if isOwner(ownerUid) || (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyPrice']) && (
             ((can(ownerUid, branchId, 'editProducts') || can(ownerUid, branchId, 'manageProducts'))
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sku', 'barcode', 'category', 'sellPrice', 'description', 'image', 'minStock', 'updatedAt']))
             || ((can(ownerUid, branchId, 'editProducts') || can(ownerUid, branchId, 'manageProducts')) && can(ownerUid, branchId, 'editPurchasePrice')
@@ -62,7 +63,7 @@ service cloud.firestore {
             || (can(ownerUid, branchId, 'managePurchases')
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'buyPrice', 'lastPurchaseId', 'updatedAt'])
               && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyPrice'])
-                || can(ownerUid, branchId, 'inputPurchaseCost'))));
+                || can(ownerUid, branchId, 'inputPurchaseCost')))));
         }
                 match /productCosts/{docId} {
           allow read: if can(ownerUid, branchId, 'viewPurchasePrice') || can(ownerUid, branchId, 'viewInventoryCost') || can(ownerUid, branchId, 'viewFinancialReports');
