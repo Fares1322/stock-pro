@@ -155,6 +155,86 @@ async function createCode(request, env) {
   }]);
   return response({ ok: true, linked: false, code, expiresAt: expiresAt.toISOString() }, 200, request.headers.get("origin"));
 }
+
+const EVENT_ACTIONS = new Set([
+  "تسجيل عملية بيع", "إضافة منتج", "تعديل منتج", "حذف منتج",
+  "تسجيل مشتريات", "حذف عملية شراء", "حذف فاتورة وإرجاع المخزون",
+  "تسجيل مصروف", "حذف مصروف"
+]);
+function bool(doc, key) { return doc?.fields?.[key]?.booleanValue === true; }
+function num(doc, key, fallback = 0) {
+  const v = doc?.fields?.[key];
+  if (!v) return fallback;
+  const n = Number(v.integerValue ?? v.doubleValue ?? fallback);
+  return Number.isFinite(n) ? n : fallback;
+}
+async function notifyEvent(request, env) {
+  const uid = await requestUid(request);
+  const who = await identity(env, uid);
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object") throw new Error("invalid_payload");
+  const branchId = String(body.branchId || "");
+  const action = String(body.action || "");
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(branchId) || !EVENT_ACTIONS.has(action))
+    throw new Error("invalid_payload");
+  if (who.role === "worker" && branchId !== who.branchId) throw new Error("branch_forbidden");
+  const branchDoc = await getDoc(env, "users/" + who.ownerUid + "/branches/" + branchId);
+  if (!branchDoc) throw new Error("branch_not_found");
+  const branchName = str(branchDoc, "name") || branchId;
+  let actor = "المدير";
+  if (who.role === "worker") {
+    const membership = await getDoc(env, "employeeMemberships/" + uid);
+    actor = str(membership, "employeeName") || str(membership, "name") || "عامل";
+  }
+  const clean = value => String(value || "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").slice(0, 240);
+  const details = clean(body.details);
+  const message = "🔔 Stock Pro\n" + action + (details ? "\n" + details : "") +
+    "\n🏬 الفرع: " + clean(branchName).slice(0, 70) + "\n👤 المنفذ: " + clean(actor).slice(0, 70);
+  const recipients = new Set();
+  const ownerLink = await getDoc(env, "userTelegramLinks/" + who.ownerUid);
+  const ownerChat = str(ownerLink, "telegramId");
+  if (ownerChat) recipients.add(ownerChat);
+  if (who.role === "worker") {
+    const workerLink = await getDoc(env, "userTelegramLinks/" + uid);
+    const workerChat = str(workerLink, "telegramId");
+    if (workerChat) recipients.add(workerChat);
+  }
+  const results = await Promise.allSettled([...recipients].map(chatId => reply(env, chatId, message)));
+  const sent = results.some(x => x.status === "fulfilled");
+  const ids = Array.isArray(body.productIds)
+    ? [...new Set(body.productIds.filter(x => typeof x === "string" && /^[A-Za-z0-9_-]{1,150}$/.test(x)))].slice(0, 20)
+    : [];
+  let stockAlerts = 0;
+  for (const productId of ids) {
+    const product = await getDoc(env, "users/" + who.ownerUid + "/branches/" + branchId + "/products/" + productId);
+    if (!product) continue;
+    const qty = num(product, "quantity");
+    const min = num(product, "minStock", 5);
+    const stateId = await hash(who.ownerUid + "|" + branchId + "|" + productId);
+    const statePath = "telegramStockStates/" + stateId;
+    const previous = await getDoc(env, statePath);
+    const active = bool(previous, "active");
+    if (qty > min) {
+      if (active) await commit(env, [{ update: { name: docName(statePath), fields: {
+        active: { booleanValue: false }, updatedAt: { timestampValue: new Date().toISOString() }
+      } }, updateMask: { fieldPaths: ["active", "updatedAt"] } }]);
+      continue;
+    }
+    if (active) continue;
+    const stockMessage = (qty <= 0 ? "⛔ نفد المخزون" : "⚠️ مخزون منخفض") +
+      "\n📦 " + clean(str(product, "name") || productId) + "\nالمتبقي: " + qty +
+      " | الحد الأدنى: " + min + "\n🏬 الفرع: " + clean(branchName);
+    const deliveries = await Promise.allSettled([...recipients].map(chatId => reply(env, chatId, stockMessage)));
+    if (deliveries.some(x => x.status === "fulfilled")) {
+      await commit(env, [{ update: { name: docName(statePath), fields: {
+        active: { booleanValue: true }, updatedAt: { timestampValue: new Date().toISOString() }
+      } }, updateMask: { fieldPaths: ["active", "updatedAt"] } }]);
+      stockAlerts++;
+    }
+  }
+  return { ok: true, sent, recipients: recipients.size, stockAlerts };
+}
+
 async function status(request, env) {
   const uid = await requestUid(request);
   const who = await identity(env, uid);
@@ -385,16 +465,20 @@ export default {
       try {
         if (url.pathname === "/api/telegram/link-code" && request.method === "POST") return await createCode(request, env);
         if (url.pathname === "/api/telegram/status" && request.method === "GET") return await status(request, env);
+        if (url.pathname === "/api/telegram/notify" && request.method === "POST") {
+          const result = await notifyEvent(request, env);
+          return response(result, 200, origin);
+        }
         return response({ ok: false, error: "not_found" }, 404, origin);
       } catch (e) {
-        const code = ["unauthorized", "account_inactive", "account_not_found"].includes(e.message) ? e.message : "request_failed";
-        const statusCode = code === "unauthorized" ? 401 : code === "account_inactive" ? 403 : code === "account_not_found" ? 404 : 500;
+        const code = ["unauthorized", "account_inactive", "account_not_found", "invalid_payload", "branch_forbidden", "branch_not_found"].includes(e.message) ? e.message : "request_failed";
+        const statusCode = code === "unauthorized" ? 401 : ["account_inactive", "branch_forbidden"].includes(code) ? 403 : ["account_not_found", "branch_not_found"].includes(code) ? 404 : code === "invalid_payload" ? 400 : 500;
         console.error("Telegram link API:", e.message);
         return response({ ok: false, error: code }, statusCode, origin);
       }
     }
     if (request.method === "GET" && url.pathname === "/health")
-      return response({ ok: true, service: "stock-pro-telegram", phase: 3 });
+      return response({ ok: true, service: "stock-pro-telegram", phase: 4 });
     if (request.method !== "POST" || url.pathname !== "/telegram/webhook")
       return response({ ok: false, error: "not_found" }, 404);
     if (!env.TELEGRAM_WEBHOOK_SECRET ||
