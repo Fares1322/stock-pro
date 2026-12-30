@@ -75,6 +75,7 @@ const Costs = {
     const has = (o, k) => Object.prototype.hasOwnProperty.call(o || {}, k);
     for (const br of branches.docs) {
       for (const [col, priv] of [["products", "productCosts"], ["sales", "saleCosts"], ["purchases", "purchaseCosts"]]) {
+        const existingPrivate = await this.map(br.id, priv);
         const sources = await this.ref(br.id, col).get();
         for (const d of sources.docs) {
           const x = d.data() || {};
@@ -112,6 +113,8 @@ const Costs = {
           }
           if (!sensitive) continue;
           backup.push({ path: d.ref.path, data: x });
+          // لا تستبدل تكلفة سبق ترحيلها أو تحديثها في المجموعة الخاصة.
+          if (existingPrivate[d.id]) keep = null;
           jobs.push({ target: this.ref(br.id, priv).doc(d.id), keep, source: d.ref, strip });
         }
       }
@@ -128,7 +131,7 @@ const Costs = {
     for (let i = 0; i < jobs.length; i += 200) {
       const batch = db.batch();
       jobs.slice(i, i + 200).forEach(j => {
-        batch.set(j.target, j.keep, { merge: true });
+        if (j.keep) batch.set(j.target, j.keep, { merge: true });
         batch.update(j.source, j.strip);
       });
       await batch.commit();
