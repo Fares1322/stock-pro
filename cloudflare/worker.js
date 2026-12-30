@@ -269,7 +269,8 @@ async function notifyEvent(request, env) {
       stockAlerts++;
     }
   }
-  return { ok: true, sent, recipients: recipients.size, stockAlerts };
+  const deliveryErrors = results.filter(x => x.status === "rejected").map(x => String(x.reason?.message || "telegram_delivery_failed")).slice(0, 3);
+  return { ok: true, sent, recipients: recipients.size, stockAlerts, deliveryErrors };
 }
 
 async function status(request, env) {
