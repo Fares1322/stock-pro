@@ -34,6 +34,7 @@
         <button class="nav-item" data-page="branches"><span class="icon">🏬</span><span data-i18n="branches">الفروع</span></button>
         
         <button class="nav-item" data-page="debts"><span class="icon">🤝</span><span>الديون والسداد</span></button>
+        <button class="nav-item" data-page="finance"><span class="icon">📒</span><span>سجل الديون والسداد</span></button>
         <button class="nav-item" data-page="manager-sales-reports"><span class="icon">📑</span><span>تقارير مبيعات العمال والفروع</span></button>
         <button class="nav-item" data-page="manager-archive"><span class="icon">🧾</span><span data-i18n="invoiceArchive">أرشيف الفواتير</span></button>
         <button class="nav-item" data-page="settings"><span class="icon">⚙️</span><span data-i18n="settings">الإعدادات</span></button>
@@ -353,8 +354,8 @@
               <div class="form-group"><label>البيان</label><input id="finance-cash-description" required /></div><button class="btn btn-primary" type="submit">تسجيل الحركة</button>
             </form></div>
           </div>
-          <div class="card"><h3>الديون الحالية</h3><div id="finance-debts"></div></div>
-          <div class="card"><h3>سجل التسديدات المحفوظة</h3><div id="finance-payment-history"></div></div>
+          <div class="card"><div class="toolbar toolbar-wrap"><div><h3>الديون الحالية حسب الفروع</h3><p class="muted">جميع الديون المسجلة في فروع المتجر.</p></div><input id="manager-debt-search" class="search-input" type="search" placeholder="ابحث بالاسم أو الهاتف أو الفرع..." oninput="Finance.setManagerSearch(this.value)" /></div><div id="finance-debts"></div></div>
+          <div class="card"><div class="toolbar toolbar-wrap"><div><h3>سجل الديون والسداد لكل الفروع</h3><p class="muted">يشمل كل دفعة سداد مع الفرع والعامل والرصيد المتبقي.</p></div><input id="manager-payment-search" class="search-input" type="search" placeholder="ابحث في سجل السداد..." oninput="Finance.setManagerSearch(this.value)" /></div><div id="finance-payment-history"></div></div>
           <div class="card"><h3>سجل حركات الصندوق</h3><div id="finance-cash-list"></div></div>
           <p class="muted">رصيد الصندوق يجمع الحركات المسجلة في هذا الدفتر فقط، ولا يمثل تلقائياً كل مبيعات المتجر أو رصيد البنك.</p>
         </section>
@@ -377,7 +378,7 @@
             </form>
           </div>
           <div class="card"><h3>قائمة المدينين والسداد</h3><div id="worker-debts-list"></div></div>
-          <div class="card"><h3>السجل الكامل للديون ودفعات السداد</h3><p class="muted">يشمل الديون المفتوحة والمسددة وكل دفعة مسجلة في فرعك.</p><div id="worker-debt-history"></div></div>
+          <div class="card"><div class="toolbar toolbar-wrap"><div><h3>السجل الكامل للديون ودفعات السداد</h3><p class="muted">ابحث باسم الزبون أو رقم هاتفه.</p></div><input id="worker-debt-search" class="search-input" type="search" placeholder="اسم الزبون أو رقم الهاتف..." oninput="Finance.setWorkerSearch(this.value)" /></div><div id="worker-debt-history"></div></div>
         </section>
 
         <!-- Manager-only detailed sales reports -->
