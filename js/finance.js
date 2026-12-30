@@ -78,7 +78,7 @@ const Finance = {
       });
       UI.toast(left===0?"تم تسديد الدين بالكامل":"تم تسجيل دفعة السداد", "success");
       if (typeof TelegramAlert !== "undefined") {
-        await TelegramAlert.send({branchId:Auth.branchId,action:"تسديد دين",details:(debt.customerName||"زبون")+" · "+UI.money(amount)+" · المتبقي: "+UI.money(left)});
+        await TelegramAlert.send({branchId:Auth.branchId,action:"تسديد دين",debtId:id,paymentAmount:amount});
       }
       await this.loadWorker();
     } catch (err) { UI.toast(Auth.mapError(err), "error"); }
@@ -129,6 +129,7 @@ const Finance = {
     e.preventDefault();
     if (Auth.role !== "worker" || !Auth.branchId) return UI.toast("تسجيل الديون متاح للعامل في فرعه فقط", "error");
     const name = document.getElementById("worker-debtor").value.trim();
+    const phone = document.getElementById("worker-debtor-phone").value.trim();
     const amount = Number(document.getElementById("worker-debt-amount").value);
     const note = document.getElementById("worker-debt-note").value.trim();
     if (!name || !Number.isFinite(amount) || amount <= 0) return UI.toast("أدخل اسم الزبون ومبلغاً صحيحاً", "error");
@@ -138,7 +139,7 @@ const Finance = {
       const workerName = Auth.profile?.employeeName || Auth.currentUser?.email || "عامل";
       const now = new Date().toISOString();
       const payload = {
-        customerName:name, originalAmount:amount, paidAmount:0, remainingAmount:amount,
+        customerName:name, customerPhone:phone, originalAmount:amount, paidAmount:0, remainingAmount:amount,
         note, status:"open", branchId:Auth.branchId, branchName,
         workerUid:Auth.currentUser.uid, workerName,
         createdAt:firebase.firestore.FieldValue.serverTimestamp(), date:now
