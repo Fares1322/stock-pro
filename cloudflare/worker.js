@@ -365,7 +365,7 @@ function parseUpdate(update) {
 async function linkAccount(input, env) {
   if (input.chatType !== "private") return reply(env, input.chatId, "لأمان حسابك، نفّذ الربط في محادثة خاصة مع البوت.");
   if (!/^[A-HJ-NP-Z2-9]{8}$/.test(input.argument))
-    return reply(env, input.chatId, "أنشئ رمزاً من إعدادات Stock Pro ثم أرسل:\n/link CODE");
+    return reply(env, input.chatId, "لربط حسابك، استخدم زر «ربط الآن مع Telegram» من إعدادات Stock Pro.");
   const digest = await hash(input.argument);
   const codeDoc = await getDoc(env, "telegramLinkCodes/" + digest);
   if (!codeDoc) return reply(env, input.chatId, "الرمز غير صحيح أو سبق استخدامه. أنشئ رمزاً جديداً من التطبيق.");
@@ -741,8 +741,7 @@ async function handleUpdate(update, env) {
   if (input.command === "ask") {
     try { return await askCommand(input,env); } catch (e) { console.error("Telegram ask:",e.message); return reply(env,input.chatId,"تعذّر تحليل السؤال. جرّب /daily أو /lowstock."); }
   }
-  if (input.command === "link") return linkAccount(input, env);
-  if (input.command === "unlink") return unlinkAccount(input, env);
+    if (input.command === "unlink") return unlinkAccount(input, env);
   if (input.command === "account") return account(input, env);
   if (input.command === "lowstock") {
     try { return await lowStockCommand(input, env); }
