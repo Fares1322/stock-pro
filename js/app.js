@@ -78,7 +78,9 @@ const Dashboard = {
     if (!page || !page.classList.contains("active")) return;
     UI.showLoading(true);
     try {
-      const stats = await Database.getStats();
+      const stats = Auth.role === "manager"
+        ? await Database.getManagerDashboardStats()
+        : await Database.getStats();
       if (Auth.role === "manager") await this.refreshDaily();
       if (typeof StockAlerts !== "undefined") await StockAlerts.syncPushTag(stats.products);
       const set = (id, val) => {
