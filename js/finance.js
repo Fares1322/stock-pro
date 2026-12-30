@@ -130,8 +130,11 @@ const Finance = {
       };
       const ref = await this.branchRef(Auth.branchId, "customerDebts").add(payload);
       e.target.reset();
+      UI.toast("تم تسجيل الدين بنجاح", "success");
+      await this.loadWorker();
       if (typeof TelegramAlert !== "undefined") {
-        await TelegramAlert.send({ branchId:Auth.branchId, action:"تسجيل دين جديد", debtId:ref.id });
+        try { await TelegramAlert.send({ branchId:Auth.branchId, action:"تسجيل دين جديد", debtId:ref.id }); }
+        catch (notifyError) { console.warn("Debt notification failed", notifyError); }
       }
     } catch (err) { UI.toast(Auth.mapError(err), "error"); }
   },
