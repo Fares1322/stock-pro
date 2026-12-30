@@ -95,39 +95,6 @@ async function getDoc(env, path) {
   if (!r.ok) throw new Error("firestore_read_failed_" + r.status);
   return r.json();
 }
-function decodeValue(value) {
-  if (!value || typeof value !== "object") return null;
-  if ("stringValue" in value) return value.stringValue;
-  if ("integerValue" in value) return Number(value.integerValue);
-  if ("doubleValue" in value) return Number(value.doubleValue);
-  if ("booleanValue" in value) return value.booleanValue;
-  if ("timestampValue" in value) return value.timestampValue;
-  if ("nullValue" in value) return null;
-  if ("arrayValue" in value) return (value.arrayValue.values || []).map(decodeValue);
-  if ("mapValue" in value) return decodeFields(value.mapValue.fields || {});
-  return null;
-}
-function decodeFields(raw) {
-  const out = {};
-  for (const [key, value] of Object.entries(raw || {})) out[key] = decodeValue(value);
-  return out;
-}
-function docId(doc) { return String(doc?.name || "").split("/").pop() || ""; }
-async function listDocs(env, collectionPath, pageSize = 100) {
-  const token = await accessToken(env), all = [];
-  let pageToken = "";
-  do {
-    const url = new URL("https://firestore.googleapis.com/v1/" + docName(collectionPath));
-    url.searchParams.set("pageSize", String(pageSize));
-    if (pageToken) url.searchParams.set("pageToken", pageToken);
-    const r = await fetch(url.toString(), { headers: { authorization: "Bearer " + token } });
-    if (!r.ok) throw new Error("firestore_list_failed_" + r.status);
-    const data = await r.json();
-    all.push(...(data.documents || []));
-    pageToken = data.nextPageToken || "";
-  } while (pageToken && all.length < 500);
-  return all;
-}
 async function commit(env, writes) {
   const token = await accessToken(env);
   const r = await fetch("https://firestore.googleapis.com/v1/projects/" + PROJECT_ID +
@@ -216,7 +183,7 @@ function parseUpdate(update) {
 async function linkAccount(input, env) {
   if (input.chatType !== "private") return reply(env, input.chatId, "لأمان حسابك، نفّذ الربط في محادثة خاصة مع البوت.");
   if (!/^[A-HJ-NP-Z2-9]{8}$/.test(input.argument))
-    return reply(env, input.chatId, "أنشئ رمزاً من إعدادات Stock Pro ثم أرسل:\\n/link CODE");
+    return reply(env, input.chatId, "أنشئ رمزاً من إعدادات Stock Pro ثم أرسل:\n/link CODE");
   const digest = await hash(input.argument);
   const codeDoc = await getDoc(env, "telegramLinkCodes/" + digest);
   if (!codeDoc) return reply(env, input.chatId, "الرمز غير صحيح أو سبق استخدامه. أنشئ رمزاً جديداً من التطبيق.");
@@ -243,7 +210,7 @@ async function linkAccount(input, env) {
     console.warn("Link transaction rejected:", e.message);
     return reply(env, input.chatId, "تعذّر إتمام الربط. قد يكون الرمز استُخدم أو رُبط أحد الحسابين مسبقاً. افحص حالة الربط في التطبيق وأنشئ رمزاً جديداً عند الحاجة.");
   }
-  return reply(env, input.chatId, "✅ تم ربط حسابك في Stock Pro بنجاح.\\nاكتب /account للتأكد.\\nأوامر بيانات المتجر ستُفعّل بعد اختبارات الصلاحيات.");
+  return reply(env, input.chatId, "✅ تم ربط حسابك في Stock Pro بنجاح.\nاكتب /account للتأكد.\nأوامر بيانات المتجر ستُفعّل بعد اختبارات الصلاحيات.");
 }
 async function unlinkAccount(input, env) {
   if (input.chatType !== "private") return reply(env, input.chatId, "نفّذ هذا الأمر في محادثة خاصة مع البوت.");
@@ -264,10 +231,43 @@ async function account(input, env) {
   if (!doc) return reply(env, input.chatId, "هذا الحساب غير مرتبط. افتح Stock Pro ← الإعدادات ← ربط Telegram لإنشاء رمز.");
   try {
     const who = await identity(env, str(doc, "uid"));
-    return reply(env, input.chatId, "✅ الحساب مرتبط بنجاح.\\nنوع الحساب: " + (who.role === "manager" ? "مدير" : "عامل") + ".");
+    return reply(env, input.chatId, "✅ الحساب مرتبط بنجاح.\nنوع الحساب: " + (who.role === "manager" ? "مدير" : "عامل") + ".");
   } catch {
     return reply(env, input.chatId, "الربط موجود لكن حساب Stock Pro غير نشط أو لم يعد متاحاً. استخدم /unlink عند الحاجة.");
   }
+}
+function decodeValue(value) {
+  if (!value || typeof value !== "object") return null;
+  if ("stringValue" in value) return value.stringValue;
+  if ("integerValue" in value) return Number(value.integerValue);
+  if ("doubleValue" in value) return Number(value.doubleValue);
+  if ("booleanValue" in value) return value.booleanValue;
+  if ("timestampValue" in value) return value.timestampValue;
+  if ("nullValue" in value) return null;
+  if ("arrayValue" in value) return (value.arrayValue.values || []).map(decodeValue);
+  if ("mapValue" in value) return decodeFields(value.mapValue.fields || {});
+  return null;
+}
+function decodeFields(raw) {
+  const out = {};
+  for (const [key, value] of Object.entries(raw || {})) out[key] = decodeValue(value);
+  return out;
+}
+function docId(doc) { return String(doc?.name || "").split("/").pop() || ""; }
+async function listDocs(env, collectionPath, pageSize = 100) {
+  const token = await accessToken(env), all = [];
+  let pageToken = "";
+  do {
+    const url = new URL("https://firestore.googleapis.com/v1/" + docName(collectionPath));
+    url.searchParams.set("pageSize", String(pageSize));
+    if (pageToken) url.searchParams.set("pageToken", pageToken);
+    const r = await fetch(url.toString(), { headers: { authorization: "Bearer " + token } });
+    if (!r.ok) throw new Error("firestore_list_failed_" + r.status);
+    const data = await r.json();
+    all.push(...(data.documents || []));
+    pageToken = data.nextPageToken || "";
+  } while (pageToken && all.length < 500);
+  return all;
 }
 function workerCanReadProducts(who) {
   const p = who.permissions || {};
@@ -343,13 +343,25 @@ async function handleUpdate(update, env) {
   const input = parseUpdate(update);
   if (!input) return;
   if (input.command === "start") return reply(env, input.chatId,
-    "👋 مرحباً بك في Stock Pro | المساعد الذكي!\\n\\nلربط حسابك: افتح إعدادات Stock Pro وأنشئ رمز ربط مؤقتاً، ثم أرسل /link CODE هنا.\\nاكتب /help لعرض الأوامر.");
-  if (input.command === "help") return reply(env, input.chatId, "🤖 أوامر Stock Pro:\\n/start — بدء الاستخدام\\n/help — المساعدة\\n/link CODE — ربط الحساب\\n/unlink — إلغاء الربط\\n/account — حالة الربط\\n/branches — فروع المتجر (للمدير)\\n/products — قائمة المنتجات المسموح بها\\n/stock — حالة الكميات والمخزون\\n\\nالمبيعات والفواتير والتقارير المالية لم تُفعّل بعد.");
+    "👋 مرحباً بك في Stock Pro | المساعد الذكي!\n\nلربط حسابك: افتح إعدادات Stock Pro وأنشئ رمز ربط مؤقتاً، ثم أرسل /link CODE هنا.\nاكتب /help لعرض الأوامر.");
+  if (input.command === "help") return reply(env, input.chatId, "🤖 أوامر Stock Pro:\n/start — بدء الاستخدام\n/help — المساعدة\n/link CODE — ربط الحساب\n/unlink — إلغاء الربط\n/account — حالة الربط\n/branches — فروع المتجر (للمدير)\n/products — قائمة المنتجات المسموح بها\n/stock — حالة الكميات والمخزون\n\nالمبيعات والفواتير والتقارير المالية لم تُفعّل بعد.");
   if (input.command === "link") return linkAccount(input, env);
   if (input.command === "unlink") return unlinkAccount(input, env);
   if (input.command === "account") return account(input, env);
-  if (input.command === "branches") return branchesCommand(input, env);
-  if (input.command === "products" || input.command === "stock") return productsCommand(input, env, input.command);
+  if (["branches", "products", "stock"].includes(input.command)) {
+    try {
+      return await (input.command === "branches" ? branchesCommand(input, env) : productsCommand(input, env, input.command));
+    } catch (e) {
+      const message = {
+        private_chat_required: "اعرض بيانات المتجر في محادثة خاصة مع البوت.",
+        telegram_not_linked: "هذا الحساب غير مرتبط. أنشئ رمزاً من Stock Pro ثم أرسل /link CODE.",
+        account_inactive: "حسابك في Stock Pro غير نشط. تواصل مع مدير المتجر.",
+        account_not_found: "تعذّر العثور على حساب Stock Pro المرتبط."
+      }[e.message];
+      if (!message) throw e;
+      return reply(env, input.chatId, message);
+    }
+  }
   const later = "هذا الأمر لم يُفعّل بعد. سيتم تفعيله بعد استكمال اختبارات الصلاحيات.";
   if (["sales", "invoices", "reports", "alerts", "settings"].includes(input.command))
     return reply(env, input.chatId, later);
