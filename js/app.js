@@ -254,7 +254,7 @@ const App = {
       const allowed = ({ products: Auth.permissions.viewProducts || Auth.permissions.createProducts || Auth.permissions.editProducts || Auth.permissions.deleteProducts || Auth.permissions.adjustStock || Auth.permissions.manageProducts, sales: Auth.permissions.viewSales || Auth.permissions.createSales || Auth.permissions.manageSales, purchases: Auth.permissions.viewPurchases || Auth.permissions.managePurchases, expenses: Auth.permissions.viewExpenses || Auth.permissions.manageExpenses, reports: Auth.permissions.viewReports || Auth.permissions.viewFinancialReports, branches: false, settings: true, "manager-sales-reports": false, dashboard: false, alerts: Auth.permissions.viewProducts || Auth.permissions.manageProducts, archive: Auth.permissions.viewInvoices || Auth.permissions.viewSales || Auth.permissions.manageSales, debts: true })[name];
       if (!allowed) { UI.toast("ليس لديك صلاحية لفتح هذه الصفحة", "error"); return; }
     } else {
-      const managerPages = ["dashboard", "branches", "branch-create", "settings", "manager-sales-reports", "manager-archive"];
+      const managerPages = ["dashboard", "branches", "branch-create", "settings", "manager-sales-reports", "manager-archive", "finance"];
       const branchPages = ["products", "alerts", "sales", "archive", "purchases", "expenses", "reports"];
       if (!managerPages.includes(name) && !branchPages.includes(name)) return;
       if (branchPages.includes(name) && !Branches.activeId) {
