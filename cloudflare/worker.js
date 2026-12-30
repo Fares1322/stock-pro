@@ -300,7 +300,7 @@ function parseUpdate(update) {
   const parts = m.text.trim().split(/\s+/);
   if (!parts[0].startsWith("/")) return null;
   return { chatId: m.chat.id, telegramId: String(m.from.id), chatType: m.chat.type,
-    command: parts[0].split("@")[0].slice(1).toLowerCase(), argument: (parts[1] || "").toUpperCase() };
+    command: parts[0].split("@")[0].slice(1).toLowerCase(), argument: parts.slice(1).join(" ").trim().toUpperCase() };
 }
 async function linkAccount(input, env) {
   if (input.chatType !== "private") return reply(env, input.chatId, "لأمان حسابك، نفّذ الربط في محادثة خاصة مع البوت.");
