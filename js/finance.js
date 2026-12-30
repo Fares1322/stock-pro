@@ -19,7 +19,6 @@ const Finance = {
   debts: [], cash: [],
   async addDebt(e) {
     e.preventDefault();
-    if (Auth.role !== "worker") return UI.toast("تسجيل الديون متاح للعامل فقط", "error");
     const name = document.getElementById("finance-debtor").value.trim();
     const amount = Number(document.getElementById("finance-debt-amount").value);
     const note = document.getElementById("finance-debt-note").value.trim();
