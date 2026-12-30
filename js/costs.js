@@ -67,43 +67,76 @@ const Costs = {
     for (const b of new Set(list.map((x) => x.branchId))) out.push(...await this[fn](list.filter((x) => x.branchId === b), b));
     return out;
   },
-  // نقل البيانات القديمة: كل نقل وحذف يتمان في دفعة واحدة، فلا يضيع شيء
+  // ترحيل مالي آمن وقابل لإعادة المحاولة: لا تُحذف الحقول إلا مع حفظ النسخة الخاصة في الدفعة نفسها.
   async migrate() {
-    if (Auth.role === "worker") return;
+    if (Auth.role !== "manager") throw new Error("الترحيل متاح للمدير فقط");
     const del = firebase.firestore.FieldValue.delete(), jobs = [], backup = [];
-    for (const br of (await db.collection("users").doc(Auth.uid()).collection("branches").get()).docs) {
+    const branches = await db.collection("users").doc(Auth.uid()).collection("branches").get();
+    const has = (o, k) => Object.prototype.hasOwnProperty.call(o || {}, k);
+    for (const br of branches.docs) {
       for (const [col, priv] of [["products", "productCosts"], ["sales", "saleCosts"], ["purchases", "purchaseCosts"]]) {
-        const done = await this.map(br.id, priv);
-        for (const d of (await this.ref(br.id, col).get()).docs) {
-          const x = d.data();
-          if (!("buyPrice" in x || "cost" in x)) continue;
-          backup.push({ path: d.ref.path, data: x });
-          let keep, strip;
-          if (col === "products") {
-            keep = { buyPrice: Number(x.buyPrice) || 0, history: [{ at: 0, price: Number(x.buyPrice) || 0 }] };
-            strip = { buyPrice: del };
+        const sources = await this.ref(br.id, col).get();
+        for (const d of sources.docs) {
+          const x = d.data() || {};
+          let keep = null, strip = null, sensitive = false;
+          if (col === "products" && has(x, "buyPrice")) {
+            const price = Number(x.buyPrice);
+            keep = { buyPrice: Number.isFinite(price) ? price : 0,
+              history: firebase.firestore.FieldValue.arrayUnion({ at: 0, price: Number.isFinite(price) ? price : 0 }) };
+            strip = { buyPrice: del }; sensitive = true;
           } else if (col === "sales") {
-            keep = { cost: Number(x.cost) || 0, items: x.items || [] };
-            strip = { cost: del, profit: del, items: (x.items || []).map(({ buyPrice, ...i }) => i) };
-          } else {
-            keep = { productId: x.productId, buyPrice: Number(x.buyPrice) || 0, pending: false, ...("previousBuyPrice" in x ? { previousBuyPrice: Number(x.previousBuyPrice) || 0 } : {}) };
-            strip = { buyPrice: del, previousBuyPrice: del, total: del };
+            const items = Array.isArray(x.items) ? x.items : [];
+            const itemHasCost = items.some(i => has(i, "buyPrice") || has(i, "cost") || has(i, "profit"));
+            let cost = has(x, "cost") ? Number(x.cost) : (has(x, "profit") ? Number(x.total || 0) - Number(x.profit || 0) : undefined);
+            if (cost === undefined && itemHasCost) {
+              cost = items.reduce((sum, i) => sum + (Number(i.buyPrice ?? i.cost) || 0) * (Number(i.quantity) || 0), 0);
+            }
+            if (cost !== undefined || has(x, "profit") || itemHasCost) {
+              const safeCost = Number.isFinite(cost) ? cost : 0;
+              keep = { cost: safeCost };
+              strip = { cost: del, profit: del };
+              if (itemHasCost) strip.items = items.map(({ buyPrice, cost: itemCost, profit, ...i }) => i);
+              sensitive = true;
+            }
+          } else if (col === "purchases") {
+            const quantity = Number(x.quantity) || 0;
+            const price = has(x, "buyPrice") ? Number(x.buyPrice) :
+              (has(x, "total") && quantity > 0 ? Number(x.total) / quantity : undefined);
+            if (price !== undefined || has(x, "previousBuyPrice") || has(x, "total")) {
+              const safePrice = Number.isFinite(price) ? price : 0;
+              keep = { productId: x.productId || null, quantity, buyPrice: safePrice, pending: false };
+              if (has(x, "previousBuyPrice")) keep.previousBuyPrice = Number(x.previousBuyPrice) || 0;
+              strip = { buyPrice: del, previousBuyPrice: del, total: del };
+              sensitive = true;
+            }
           }
-          jobs.push({ target: this.ref(br.id, priv).doc(d.id), keep: done[d.id] ? null : keep, source: d.ref, strip });
+          if (!sensitive) continue;
+          backup.push({ path: d.ref.path, data: x });
+          jobs.push({ target: this.ref(br.id, priv).doc(d.id), keep, source: d.ref, strip });
         }
       }
     }
-    if (!jobs.length) return UI.toast("لا توجد بيانات قديمة للنقل", "success");
-    const a = Object.assign(document.createElement("a"), { download: "StockPro-backup.json",
-      href: URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: "application/json" })) });
-    a.click();
+    if (!jobs.length) {
+      UI.toast("لم نعثر على حقول مالية قديمة في مستندات الفروع. لم يتم حذف أو تعديل أي بيانات.", "success");
+      return { migrated: 0 };
+    }
+    // حاول تنزيل نسخة احتياطية قبل بدء أي تغيير.
+    const blob = new Blob([JSON.stringify(backup)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = Object.assign(document.createElement("a"), { download: "StockPro-backup.json", href: url });
+    document.body.appendChild(a); a.click(); a.remove();
     for (let i = 0; i < jobs.length; i += 200) {
       const batch = db.batch();
-      jobs.slice(i, i + 200).forEach((j) => { if (j.keep) batch.set(j.target, j.keep); batch.update(j.source, j.strip); });
+      jobs.slice(i, i + 200).forEach(j => {
+        batch.set(j.target, j.keep, { merge: true });
+        batch.update(j.source, j.strip);
+      });
       await batch.commit();
     }
+    URL.revokeObjectURL(url);
     Database.invalidateCache("products|"); Database.invalidateCache("sales|"); Database.invalidateCache("stats|");
-    UI.toast("تم نقل أسعار الشراء (" + jobs.length + ")", "success");
+    UI.toast("اكتمل نقل " + jobs.length + " سجلاً مالياً وإزالة الحقول الحساسة من السجلات الأصلية.", "success");
+    return { migrated: jobs.length };
   },
 };
 
