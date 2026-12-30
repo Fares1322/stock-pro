@@ -78,7 +78,18 @@ const Finance = {
       });
       UI.toast(left===0?"تم تسديد الدين بالكامل":"تم تسجيل دفعة السداد", "success");
       if (typeof TelegramAlert !== "undefined") {
-        await TelegramAlert.send({branchId:Auth.branchId,action:"تسديد دين",debtId:id,paymentAmount:amount});
+        const notified = await TelegramAlert.send({
+          branchId:Auth.branchId,
+          action:"تسديد دين",
+          debtId:id,
+          paymentAmount:amount
+        });
+        if (!notified) {
+          console.error("Debt payment Telegram notification failed:", TelegramAlert.lastError);
+          UI.toast("تم تسجيل السداد، لكن تعذّر إرسال إشعار Telegram: " + (TelegramAlert.lastError || "خطأ غير معروف"), "error");
+        }
+      } else {
+        UI.toast("تم تسجيل السداد، لكن خدمة إشعارات Telegram غير محمّلة", "error");
       }
       await this.loadWorker();
     } catch (err) { UI.toast(Auth.mapError(err), "error"); }
