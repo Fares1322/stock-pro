@@ -209,7 +209,7 @@ const App = {
       // reached only after opening a branch, never from the manager sidebar.
       document.querySelectorAll("button[data-page]").forEach(btn => {
         const page = btn.getAttribute("data-page");
-        btn.style.display = ["dashboard", "branches", "branch-create", "settings", "manager-sales-reports", "manager-archive"].includes(page) ? "" : "none";
+        btn.style.display = ["dashboard", "branches", "branch-create", "settings", "manager-sales-reports", "manager-archive", "finance"].includes(page) ? "" : "none";
       });
       document.querySelectorAll(".manager-return-btn").forEach(el => el.style.display = "");
     }
