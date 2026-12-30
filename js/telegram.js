@@ -48,7 +48,7 @@ const TelegramAlert = {
   const branch = () => (Auth.role === "worker" ? Auth.branchId : Branches.activeId);
   const trackedActions = new Set([
     "إضافة منتج", "تعديل منتج", "حذف منتج", "تسجيل مشتريات",
-    "حذف عملية شراء", "حذف فاتورة وإرجاع المخزون",
+    "حذف عملية شراء", "حذف فاتورة وإرجاع المخزون", "تسجيل مصروف", "حذف مصروف",
   ]);
   const log = Database.logActivity;
   Database.logActivity = function (action, details) {
