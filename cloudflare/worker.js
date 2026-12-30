@@ -420,21 +420,33 @@ async function productsCommand(input, env, command) {
       return { id: docId(doc), name: f.name || docId(doc), active: f.active !== false };
     }).filter(b => b.active);
   }
-  const rows = [];
+  const groups = [];
+  let total = 0;
   for (const branch of targets) {
     const docs = await listDocs(env, "users/" + who.ownerUid + "/branches/" + branch.id + "/products");
-    for (const doc of docs) {
+    const products = docs.map(doc => {
       const f = decodeFields(doc.fields || {});
-      rows.push({ name: f.name, quantity: f.quantity, minStock: f.minStock, branchName: branch.name });
+      return { name: f.name, quantity: f.quantity, minStock: f.minStock, branchName: branch.name };
+    }).sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "ar"));
+    if (products.length) {
+      groups.push({ name: branch.name, products });
+      total += products.length;
     }
   }
-  if (!rows.length) return reply(env, input.chatId, "لا توجد منتجات مسجلة في النطاق المسموح لحسابك.");
-  rows.sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "ar"));
-  const shown = rows.slice(0, 20);
-  const title = command === "stock" ? "📦 حالة المخزون" : "🧾 قائمة المنتجات";
-  const lines = shown.map(p => safeProductLine(p, who.role === "manager" ? p.branchName : "", command));
-  return reply(env, input.chatId, title + " (" + rows.length + " منتج):\n\n" + lines.join("\n\n") +
-    (rows.length > shown.length ? "\n\n… تم عرض أول " + shown.length + " منتجاً فقط." : ""));
+  if (!total) return reply(env, input.chatId, "لا توجد منتجات مسجلة في النطاق المسموح لحسابك.");
+  const title = command === "stock" ? "📦 حالة المخزون حسب الفروع" : "🧾 قائمة المنتجات حسب الفروع";
+  let remaining = 20;
+  const sections = [];
+  for (const group of groups) {
+    if (remaining <= 0) break;
+    const products = group.products.slice(0, remaining);
+    remaining -= products.length;
+    sections.push("🏬 " + String(group.name).slice(0, 70) + " (" + group.products.length + ")\\n" +
+      products.map(p => safeProductLine(p, "", command)).join("\\n"));
+  }
+  const shown = Math.min(total, 20);
+  return reply(env, input.chatId, title + " (" + total + " منتج)\\n\\n" + sections.join("\\n\\n") +
+    (total > shown ? "\\n\\n… تم عرض " + shown + " من أصل " + total + " منتجاً." : ""));
 }
 async function handleUpdate(update, env) {
   const input = parseUpdate(update);
