@@ -188,8 +188,22 @@ async function notifyEvent(request, env) {
   }
   const clean = value => String(value || "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").slice(0, 240);
   const details = clean(body.details);
-  const message = "🔔 Stock Pro\n" + action + (details ? "\n" + details : "") +
-    "\n🏬 الفرع: " + clean(branchName).slice(0, 70) + "\n👤 المنفذ: " + clean(actor).slice(0, 70);
+  const isolate = value => "\u2068" + clean(value) + "\u2069";
+  const actionLabels = {
+    "تسجيل عملية بيع": "تم تسجيل عملية بيع",
+    "إضافة منتج": "تمت إضافة منتج",
+    "تعديل منتج": "تم تعديل منتج",
+    "حذف منتج": "تم حذف منتج",
+    "تسجيل مشتريات": "تم تسجيل مشتريات",
+    "حذف عملية شراء": "تم حذف عملية شراء",
+    "حذف فاتورة وإرجاع المخزون": "تم حذف فاتورة وإرجاع المخزون",
+    "تسجيل مصروف": "تم تسجيل مصروف",
+    "حذف مصروف": "تم حذف مصروف"
+  };
+  const message = "🔔 Stock Pro\n" + (actionLabels[action] || action) +
+    (details ? "\n" + isolate(details) : "") +
+    "\n🏬 الفرع: " + isolate(branchName).slice(0, 100) +
+    "\n👤 المنفذ: " + isolate(actor).slice(0, 100);
   const recipients = new Set();
   const ownerLink = await getDoc(env, "userTelegramLinks/" + who.ownerUid);
   const ownerChat = str(ownerLink, "telegramId");
@@ -222,8 +236,9 @@ async function notifyEvent(request, env) {
     }
     if (active) continue;
     const stockMessage = (qty <= 0 ? "⛔ نفد المخزون" : "⚠️ مخزون منخفض") +
-      "\n📦 " + clean(str(product, "name") || productId) + "\nالمتبقي: " + qty +
-      " | الحد الأدنى: " + min + "\n🏬 الفرع: " + clean(branchName);
+      "\n📦 " + isolate(str(product, "name") || productId) +
+      "\nالمتبقي: " + isolate(qty) + " | الحد الأدنى: " + isolate(min) +
+      "\n🏬 الفرع: " + isolate(branchName);
     const deliveries = await Promise.allSettled([...recipients].map(chatId => reply(env, chatId, stockMessage)));
     if (deliveries.some(x => x.status === "fulfilled")) {
       await commit(env, [{ update: { name: docName(statePath), fields: {
