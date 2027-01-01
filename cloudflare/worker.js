@@ -592,7 +592,7 @@ async function expiredProductsData(input, env) {
       const p = decodeFields(doc.fields || {});
       const expiryDate = String(p.expiryDate || "");
       const quantity = Number(p.quantity) || 0;
-      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(expiryDate) || expiryDate >= today || quantity <= 0) continue;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate) || expiryDate >= today || quantity <= 0) continue;
       rows.push({ branch: branch.name, name: String(p.name || "منتج"), expiryDate, quantity });
     }
   }
@@ -601,11 +601,11 @@ async function expiredProductsData(input, env) {
 }
 async function expiredProductsCommand(input, env) {
   const { rows, today } = await expiredProductsData(input, env);
-  if (!rows.length) return reply(env, input.chatId, "✅ لا توجد منتجات منتهية الصلاحية بكمية متبقية حالياً.\\nتاريخ الفحص: " + today);
+  if (!rows.length) return reply(env, input.chatId, "✅ لا توجد منتجات منتهية الصلاحية بكمية متبقية حالياً.\nتاريخ الفحص: " + today);
   const lines = rows.slice(0, 45).map((p,i) => (i+1) + ". " + p.name +
-    "\\n🏬 " + p.branch + " · 📅 " + p.expiryDate + " · 📦 " + p.quantity + " قطعة");
-  return reply(env, input.chatId, "⛔ المنتجات منتهية الصلاحية (" + rows.length + ")\\nتاريخ الفحص: " + today + "\\n\\n" +
-    lines.join("\\n\\n") + (rows.length > 45 ? "\\n\\n… استخدم /expiry_pdf أو /expiry_png للتقرير الكامل." : ""));
+    "\n🏬 " + p.branch + " · 📅 " + p.expiryDate + " · 📦 " + p.quantity + " قطعة");
+  return reply(env, input.chatId, "⛔ المنتجات منتهية الصلاحية (" + rows.length + ")\nتاريخ الفحص: " + today + "\n\n" +
+    lines.join("\n\n") + (rows.length > 45 ? "\n\n… استخدم /expiry_pdf أو /expiry_png للتقرير الكامل." : ""));
 }
 function expiryReportHtml(rows, today) {
   const tableRows = rows.map((p,i) => "<tr><td>" + (i+1) + "</td><td>" + htmlEscape(p.name) +
