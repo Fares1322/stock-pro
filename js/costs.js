@@ -1,7 +1,7 @@
 /* فصل سعر الشراء عن البيانات التي يقرؤها العمال */
 const Costs = {
   can(...p) { return Auth.role !== "worker" || p.some((k) => Auth.permissions[k] === true); },
-  get canRead() { return this.can("viewPurchasePrice", "viewInventoryCost", "viewFinancialReports"); },
+  get canRead() { return Auth.role === "manager"; },
   branch() { return (Auth.role === "worker" ? Auth.branchId : null) || Branches.activeId; },
   ref(b, name) { return db.collection("users").doc(Auth.uid()).collection("branches").doc(b).collection(name); },
   async map(b, name) {
@@ -29,7 +29,7 @@ const Costs = {
         const cref = this.ref(b, "productCosts").doc(x.productId);
         const c = (await tx.get(cref)).data();
         const p = (await tx.get(this.ref(b, "products").doc(x.productId))).data();
-        const old = Number(c?.buyPrice ?? p?.buyPrice) || 0;
+        const old = Number(c?.buyPrice) || 0;
         const qty = x.qtyBefore + x.quantity;
         const price = Math.round(((x.qtyBefore * old + x.quantity * x.buyPrice) / qty) * 100) / 100;
         tx.set(cref, { buyPrice: price, history: [...(c?.history || [{ at: 0, price: old || price }]), { at: x.at, price }] });
@@ -67,80 +67,7 @@ const Costs = {
     for (const b of new Set(list.map((x) => x.branchId))) out.push(...await this[fn](list.filter((x) => x.branchId === b), b));
     return out;
   },
-  // ترحيل مالي آمن وقابل لإعادة المحاولة: لا تُحذف الحقول إلا مع حفظ النسخة الخاصة في الدفعة نفسها.
-  async migrate() {
-    if (Auth.role !== "manager") throw new Error("الترحيل متاح للمدير فقط");
-    const del = firebase.firestore.FieldValue.delete(), jobs = [], backup = [];
-    const branches = await db.collection("users").doc(Auth.uid()).collection("branches").get();
-    const has = (o, k) => Object.prototype.hasOwnProperty.call(o || {}, k);
-    for (const br of branches.docs) {
-      for (const [col, priv] of [["products", "productCosts"], ["sales", "saleCosts"], ["purchases", "purchaseCosts"]]) {
-        const existingPrivate = await this.map(br.id, priv);
-        const sources = await this.ref(br.id, col).get();
-        for (const d of sources.docs) {
-          const x = d.data() || {};
-          let keep = null, strip = null, sensitive = false;
-          if (col === "products" && has(x, "buyPrice")) {
-            const price = Number(x.buyPrice);
-            keep = { buyPrice: Number.isFinite(price) ? price : 0,
-              history: firebase.firestore.FieldValue.arrayUnion({ at: 0, price: Number.isFinite(price) ? price : 0 }) };
-            strip = { buyPrice: del }; sensitive = true;
-          } else if (col === "sales") {
-            const items = Array.isArray(x.items) ? x.items : [];
-            const itemHasCost = items.some(i => has(i, "buyPrice") || has(i, "cost") || has(i, "profit"));
-            let cost = has(x, "cost") ? Number(x.cost) : (has(x, "profit") ? Number(x.total || 0) - Number(x.profit || 0) : undefined);
-            if (cost === undefined && itemHasCost) {
-              cost = items.reduce((sum, i) => sum + (Number(i.buyPrice ?? i.cost) || 0) * (Number(i.quantity) || 0), 0);
-            }
-            if (cost !== undefined || has(x, "profit") || itemHasCost) {
-              const safeCost = Number.isFinite(cost) ? cost : 0;
-              keep = { cost: safeCost };
-              strip = { cost: del, profit: del };
-              if (itemHasCost) strip.items = items.map(({ buyPrice, cost: itemCost, profit, ...i }) => i);
-              sensitive = true;
-            }
-          } else if (col === "purchases") {
-            const quantity = Number(x.quantity) || 0;
-            const price = has(x, "buyPrice") ? Number(x.buyPrice) :
-              (has(x, "total") && quantity > 0 ? Number(x.total) / quantity : undefined);
-            if (price !== undefined || has(x, "previousBuyPrice") || has(x, "total")) {
-              const safePrice = Number.isFinite(price) ? price : 0;
-              keep = { productId: x.productId || null, quantity, buyPrice: safePrice, pending: false };
-              if (has(x, "previousBuyPrice")) keep.previousBuyPrice = Number(x.previousBuyPrice) || 0;
-              strip = { buyPrice: del, previousBuyPrice: del, total: del };
-              sensitive = true;
-            }
-          }
-          if (!sensitive) continue;
-          backup.push({ path: d.ref.path, data: x });
-          // لا تستبدل تكلفة سبق ترحيلها أو تحديثها في المجموعة الخاصة.
-          if (existingPrivate[d.id]) keep = null;
-          jobs.push({ target: this.ref(br.id, priv).doc(d.id), keep, source: d.ref, strip });
-        }
-      }
-    }
-    if (!jobs.length) {
-      UI.toast("لم نعثر على حقول مالية قديمة في مستندات الفروع. لم يتم حذف أو تعديل أي بيانات.", "success");
-      return { migrated: 0 };
-    }
-    // حاول تنزيل نسخة احتياطية قبل بدء أي تغيير.
-    const blob = new Blob([JSON.stringify(backup)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = Object.assign(document.createElement("a"), { download: "StockPro-backup.json", href: url });
-    document.body.appendChild(a); a.click(); a.remove();
-    for (let i = 0; i < jobs.length; i += 200) {
-      const batch = db.batch();
-      jobs.slice(i, i + 200).forEach(j => {
-        if (j.keep) batch.set(j.target, j.keep, { merge: true });
-        batch.update(j.source, j.strip);
-      });
-      await batch.commit();
-    }
-    URL.revokeObjectURL(url);
-    Database.invalidateCache("products|"); Database.invalidateCache("sales|"); Database.invalidateCache("stats|");
-    UI.toast("اكتمل نقل " + jobs.length + " سجلاً مالياً وإزالة الحقول الحساسة من السجلات الأصلية.", "success");
-    return { migrated: jobs.length };
-  },
+
 };
 
 (() => {
@@ -154,7 +81,7 @@ const Costs = {
   wrap("getManagerSalesReports", (l) => Costs.byBranch(l, "sales"));
   wrap("getManagerProductsReports", (l) => Costs.byBranch(l, "products"));
   const save = async (r, data, b) => {
-    if (Number(data.buyPrice) > 0) { await Costs.set(b, r.id, Number(data.buyPrice)); D.invalidateCache("stats|"); D.invalidateCache("products|"); }
+    if (data.buyPrice !== undefined && data.buyPrice !== "" && Number.isFinite(Number(data.buyPrice)) && Number(data.buyPrice) >= 0) { await Costs.set(b, r.id, Number(data.buyPrice)); D.invalidateCache("stats|"); D.invalidateCache("products|"); }
     return r;
   };
   wrap("addProduct", (r, a) => save(r, a[0], a[1] || Costs.branch()));
