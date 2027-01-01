@@ -1,7 +1,7 @@
 /* فصل سعر الشراء عن البيانات التي يقرؤها العمال */
 const Costs = {
   can(...p) { return Auth.role !== "worker" || p.some((k) => Auth.permissions[k] === true); },
-  get canRead() { return this.can("viewPurchasePrice", "viewInventoryCost", "viewFinancialReports"); },
+  get canRead() { return Auth.role === "manager"; },
   branch() { return (Auth.role === "worker" ? Auth.branchId : null) || Branches.activeId; },
   ref(b, name) { return db.collection("users").doc(Auth.uid()).collection("branches").doc(b).collection(name); },
   async map(b, name) {
@@ -29,7 +29,7 @@ const Costs = {
         const cref = this.ref(b, "productCosts").doc(x.productId);
         const c = (await tx.get(cref)).data();
         const p = (await tx.get(this.ref(b, "products").doc(x.productId))).data();
-        const old = Number(c?.buyPrice ?? p?.buyPrice) || 0;
+        const old = Number(c?.buyPrice) || 0;
         const qty = x.qtyBefore + x.quantity;
         const price = Math.round(((x.qtyBefore * old + x.quantity * x.buyPrice) / qty) * 100) / 100;
         tx.set(cref, { buyPrice: price, history: [...(c?.history || [{ at: 0, price: old || price }]), { at: x.at, price }] });
