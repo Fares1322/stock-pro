@@ -84,6 +84,10 @@ service cloud.firestore {
             && request.resource.data.quantity is number
             && request.resource.data.buyPrice is number
             && request.resource.data.buyPrice >= 0
+            && request.resource.data.qtyBefore is number
+            && request.resource.data.qtyBefore == get(/databases/$(database)/documents/users/$(ownerUid)/branches/$(branchId)/products/$(request.resource.data.productId)).data.quantity
+            && request.resource.data.at is number
+            && request.resource.data.pending == true
           );
         }
         match /sales/{docId} {
