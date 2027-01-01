@@ -35,7 +35,7 @@ const Sales = {
         .filter((p) => (p.quantity || 0) > 0)
         .map(
           (p) =>
-            `<option value="${p.id}" data-price="${p.sellPrice}" data-buy="${p.buyPrice}" data-qty="${p.quantity}" data-name="${UI.esc(p.name)}">${UI.esc(p.name)} (${p.quantity}) — ${UI.money(p.sellPrice)}</option>`
+            `<option value="${p.id}" data-price="${p.sellPrice}" data-qty="${p.quantity}" data-name="${UI.esc(p.name)}">${UI.esc(p.name)} (${p.quantity}) — ${UI.money(p.sellPrice)}</option>`
         )
         .join("");
   },
@@ -130,7 +130,6 @@ const Sales = {
         name: p.name,
         quantity: qty,
         sellPrice: price,
-        buyPrice: p.buyPrice || 0,
       });
     }
     this.renderCart();
