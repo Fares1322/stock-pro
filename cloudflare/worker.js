@@ -907,15 +907,15 @@ async function scheduledExpiryAlerts(env) {
       for (const productDoc of products) {
         const p = decodeFields(productDoc.fields || {});
         const expiryDate = String(p.expiryDate || "");
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(expiryDate) || expiryDate >= today || Number(p.quantity) <= 0) continue;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate) || expiryDate >= today || Number(p.quantity) <= 0) continue;
         scanned++;
         const marker = String(p.expiryAlertSentFor || "");
         if (marker === expiryDate) continue;
-        const message = "⏳ تنبيه انتهاء صلاحية — Stock Pro\\n📦 المنتج: " + String(p.name || "منتج").slice(0, 100) +
-          "\\n🏬 الفرع: " + String(branchName).slice(0, 80) +
-          "\\n📅 تاريخ الانتهاء: " + expiryDate +
-          "\\n📦 الكمية المتبقية: " + Number(p.quantity) +
-          "\\n⛔ أوقف البيع وقم بمعالجة الكمية المتبقية.";
+        const message = "⏳ تنبيه انتهاء صلاحية — Stock Pro\n📦 المنتج: " + String(p.name || "منتج").slice(0, 100) +
+          "\n🏬 الفرع: " + String(branchName).slice(0, 80) +
+          "\n📅 تاريخ الانتهاء: " + expiryDate +
+          "\n📦 الكمية المتبقية: " + Number(p.quantity) +
+          "\n⛔ أوقف البيع وقم بمعالجة الكمية المتبقية.";
         const results = await Promise.allSettled(recipients.map(chatId => reply(env, chatId, message)));
         if (!results.some(x => x.status === "fulfilled")) continue;
         await commit(env, [{
