@@ -579,6 +579,75 @@ async function scopedBranches(who, env) {
     return { id: docId(doc), name: f.name || docId(doc), active: f.active !== false };
   }).filter(b => b.active);
 }
+async function expiredProductsData(input, env) {
+  const who = await linkedIdentity(input, env);
+  if (who.role === "worker" && !workerCanReadProducts(who))
+    throw new Error("worker_products_forbidden");
+  const branches = await scopedBranches(who, env);
+  const today = localDateKey(new Date());
+  const rows = [];
+  for (const branch of branches) {
+    const docs = await listDocs(env, "users/" + who.ownerUid + "/branches/" + branch.id + "/products");
+    for (const doc of docs) {
+      const p = decodeFields(doc.fields || {});
+      const expiryDate = String(p.expiryDate || "");
+      const quantity = Number(p.quantity) || 0;
+      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(expiryDate) || expiryDate >= today || quantity <= 0) continue;
+      rows.push({ branch: branch.name, name: String(p.name || "منتج"), expiryDate, quantity });
+    }
+  }
+  rows.sort((a,b) => a.expiryDate.localeCompare(b.expiryDate) || a.branch.localeCompare(b.branch,"ar") || a.name.localeCompare(b.name,"ar"));
+  return { rows, today };
+}
+async function expiredProductsCommand(input, env) {
+  const { rows, today } = await expiredProductsData(input, env);
+  if (!rows.length) return reply(env, input.chatId, "✅ لا توجد منتجات منتهية الصلاحية بكمية متبقية حالياً.\\nتاريخ الفحص: " + today);
+  const lines = rows.slice(0, 45).map((p,i) => (i+1) + ". " + p.name +
+    "\\n🏬 " + p.branch + " · 📅 " + p.expiryDate + " · 📦 " + p.quantity + " قطعة");
+  return reply(env, input.chatId, "⛔ المنتجات منتهية الصلاحية (" + rows.length + ")\\nتاريخ الفحص: " + today + "\\n\\n" +
+    lines.join("\\n\\n") + (rows.length > 45 ? "\\n\\n… استخدم /expiry_pdf أو /expiry_png للتقرير الكامل." : ""));
+}
+function expiryReportHtml(rows, today) {
+  const tableRows = rows.map((p,i) => "<tr><td>" + (i+1) + "</td><td>" + htmlEscape(p.name) +
+    "</td><td>" + htmlEscape(p.branch) + "</td><td>" + htmlEscape(p.expiryDate) +
+    "</td><td>" + htmlEscape(p.quantity) + "</td></tr>").join("");
+  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
+    @page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}
+    body{font-family:"Noto Sans Arabic",Tahoma,Arial,sans-serif;color:#182334;margin:0;direction:rtl}
+    header{border-bottom:4px solid #c49a42;padding:12px 4px 18px;margin-bottom:18px}
+    .brand{font-size:13px;font-weight:bold;color:#c49a42;letter-spacing:1px}
+    h1{font-size:28px;color:#132b46;margin:8px 0}.meta{color:#667085;font-size:13px}
+    .summary{display:flex;gap:12px;margin:16px 0}.stat{border:1px solid #e2e7ef;border-right:4px solid #c49a42;border-radius:8px;padding:12px 18px;background:#f8fafc}
+    .stat b{display:block;font-size:23px;color:#132b46}.stat span{font-size:11px;color:#667085}
+    table{width:100%;border-collapse:collapse;font-size:13px}th{background:#132b46;color:white}
+    th,td{border:1px solid #d8dee8;padding:10px;text-align:right}tr{break-inside:avoid}
+    tbody tr:nth-child(even){background:#f3f6fa}footer{text-align:center;color:#8992a3;margin-top:20px;font-size:10px}
+  </style></head><body><header><div class="brand">STOCK PRO</div><h1>تقرير المنتجات منتهية الصلاحية</h1>
+  <div class="meta">تاريخ التقرير: ${htmlEscape(today)} · المنتجات ذات الكمية المتبقية فقط</div></header>
+  <div class="summary"><div class="stat"><b>${rows.length}</b><span>عدد المنتجات</span></div>
+  <div class="stat"><b>${rows.reduce((n,p)=>n+p.quantity,0)}</b><span>إجمالي القطع المنتهية</span></div></div>
+  <table><thead><tr><th>#</th><th>اسم المنتج</th><th>الفرع</th><th>تاريخ الانتهاء</th><th>الكمية المتبقية</th></tr></thead>
+  <tbody>${tableRows}</tbody></table><footer>Stock Pro — تقرير داخلي لإدارة المخزون</footer></body></html>`;
+}
+async function expiryFileCommand(input, env, format) {
+  const { rows, today } = await expiredProductsData(input, env);
+  if (!rows.length) return reply(env, input.chatId, "✅ لا توجد منتجات منتهية الصلاحية بكمية متبقية حالياً.");
+  if (!env.BROWSER || typeof env.BROWSER.quickAction !== "function") throw new Error("browser_binding_missing");
+  const html = expiryReportHtml(rows, today);
+  const isPng = format === "png";
+  const result = await env.BROWSER.quickAction(isPng ? "screenshot" : "pdf",
+    isPng ? { html, screenshotOptions: { type: "png", fullPage: true }, viewport: { width: 1400, height: 1000 } } : { html });
+  if (!result || !result.ok || typeof result.arrayBuffer !== "function") {
+    const detail = result?.text ? await result.text().catch(()=>"") : "";
+    throw new Error("expiry_render_failed_" + String(result?.status || detail || "unknown").slice(0,50));
+  }
+  const bytes = new Uint8Array(await result.arrayBuffer());
+  return sendTelegramFile(env, "sendDocument", input.chatId,
+    "StockPro-Expired-Products-" + today + (isPng ? ".png" : ".pdf"), bytes,
+    isPng ? "image/png" : "application/pdf",
+    isPng ? "🖼️ تقرير المنتجات منتهية الصلاحية — PNG" : "📄 تقرير المنتجات منتهية الصلاحية — PDF");
+}
+
 async function inventoryPdfCommand(input, env) {
   const who = await linkedIdentity(input, env);
   if (who.role === "worker" && !workerCanReadProducts(who))
@@ -791,7 +860,7 @@ async function syncTelegramCommands(env) {
   const commands = [
     ["start","بدء الاستخدام"],["help","عرض قائمة الأوامر"],["account","حالة ربط الحساب"],
     ["branches","فروع المتجر (المدير)"],["products","قائمة المنتجات"],["stock","حالة المخزون"],
-    ["lowstock","المنتجات المنخفضة"],["inventory_pdf","تقرير المخزون PDF"],
+    ["lowstock","المنتجات المنخفضة"],["expiry","المنتجات منتهية الصلاحية"],["expiry_pdf","تقرير المنتهية PDF"],["expiry_png","صورة المنتهية PNG"],["inventory_pdf","تقرير المخزون PDF"],
     ["sales_pdf","تقرير المبيعات PDF (المدير)"],["daily","ملخص مبيعات اليوم (المدير)"],
     ["monthly","ملخص مبيعات الشهر (المدير)"],["invoices","أحدث الفواتير (المدير)"],["performance","أداء الفروع (المدير)"],
     ["insights","تحليل بيانات المتجر (المدير)"],["ask","اسأل مساعد Stock Pro"]
@@ -809,7 +878,7 @@ async function askCommand(input,env) {
   return reply(env,input.chatId,"أستطيع تحليل بيانات متجرك. جرّب:\n• ما المنتجات المنخفضة؟\n• كم مبيعات اليوم؟\n• كم مبيعات هذا الشهر؟\n• ما أفضل فرع؟\n• ما المنتجات الأكثر مبيعاً؟");
 }
 function helpMessage() {
-  return "🤖 أوامر Stock Pro | المساعد الذكي:\n/start — بدء الاستخدام\n/help — قائمة الأوامر\n/unlink — إلغاء الربط\n/account — حالة الربط\n/products — المنتجات حسب الفروع\n/stock — حالة المخزون\n/lowstock — المنتجات المنخفضة\n/inventory_pdf — تقرير المخزون PDF\n/sales_pdf — تقرير المبيعات PDF (المدير)\n/daily — ملخص مبيعات اليوم (المدير)\n/monthly — ملخص مبيعات الشهر (المدير)\n/invoices — أحدث الفواتير (المدير)\n/performance — أداء الفروع (المدير)\n/insights — تحليل ذكي للمتجر (المدير)\n/ask سؤالك — اسأل المساعد\n/branches — قائمة الفروع (المدير).";
+  return "🤖 أوامر Stock Pro | المساعد الذكي:\n/start — بدء الاستخدام\n/help — قائمة الأوامر\n/unlink — إلغاء الربط\n/account — حالة الربط\n/products — المنتجات حسب الفروع\n/stock — حالة المخزون\n/lowstock — المنتجات المنخفضة\n/expiry — المنتجات منتهية الصلاحية\n/expiry_pdf — تقرير المنتهية PDF\n/expiry_png — صورة المنتهية PNG\n/inventory_pdf — تقرير المخزون PDF\n/sales_pdf — تقرير المبيعات PDF (المدير)\n/daily — ملخص مبيعات اليوم (المدير)\n/monthly — ملخص مبيعات الشهر (المدير)\n/invoices — أحدث الفواتير (المدير)\n/performance — أداء الفروع (المدير)\n/insights — تحليل ذكي للمتجر (المدير)\n/ask سؤالك — اسأل المساعد\n/branches — قائمة الفروع (المدير).";
 }
 
 async function handleUpdate(update, env) {
@@ -851,6 +920,14 @@ async function handleUpdate(update, env) {
   if (input.command === "insights") {
     try { return await insightsCommand(input,env); }
     catch (e) { console.error("Telegram insights:",e.message); return reply(env,input.chatId,e.message==="manager_only"?"🔒 هذا الأمر متاح للمدير فقط.":"تعذّر تحليل بيانات المتجر."); }
+  }
+  if (input.command === "expiry") {
+    try { return await expiredProductsCommand(input, env); }
+    catch (e) { console.error("Telegram expired products:", e.stack || e.message); return reply(env,input.chatId,e.message==="worker_products_forbidden"?"🔒 ليس لديك صلاحية عرض المنتجات.":"تعذّر جلب المنتجات منتهية الصلاحية."); }
+  }
+  if (["expiry_pdf","expiry_png"].includes(input.command)) {
+    try { return await expiryFileCommand(input, env, input.command === "expiry_png" ? "png" : "pdf"); }
+    catch (e) { console.error("Telegram expiry report:", e.stack || e.message); return reply(env,input.chatId,"تعذّر إنشاء تقرير انتهاء الصلاحية (" + String(e.message || "unknown").slice(0,80) + ")."); }
   }
   if (input.command === "inventory_pdf") {
     try { return await inventoryPdfCommand(input, env); }
