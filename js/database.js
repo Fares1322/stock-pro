@@ -237,6 +237,7 @@ const Database = {
       image: data.image || "",
       minStock: Number(data.minStock) >= 0 ? Number(data.minStock) : 5,
       expiryDate: /^\d{4}-\d{2}-\d{2}$/.test(String(data.expiryDate || "")) ? String(data.expiryDate) : "",
+      expiryAt: /^\d{4}-\d{2}-\d{2}$/.test(String(data.expiryDate || "")) ? firebase.firestore.Timestamp.fromDate(new Date(String(data.expiryDate) + "T23:00:00.000Z")) : null,
       createdAt: firebase.firestore.FieldValue.serverTimestamp(),
       updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
     };
