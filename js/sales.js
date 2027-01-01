@@ -35,7 +35,7 @@ const Sales = {
         .filter((p) => (p.quantity || 0) > 0)
         .map(
           (p) =>
-            `<option value="${p.id}" data-price="${p.sellPrice}" data-buy="${p.buyPrice}" data-qty="${p.quantity}" data-name="${UI.esc(p.name)}">${UI.esc(p.name)} (${p.quantity}) — ${UI.money(p.sellPrice)}</option>`
+            `<option value="${p.id}" data-price="${p.sellPrice}" data-qty="${p.quantity}" data-name="${UI.esc(p.name)}">${UI.esc(p.name)} (${p.quantity}) — ${UI.money(p.sellPrice)}</option>`
         )
         .join("");
   },
@@ -110,10 +110,8 @@ const Sales = {
       p = products.find((x) => x.id === productId);
       qty = Number(document.getElementById("sale-qty")?.value) || 1;
     }
-    if (!p) {
-      UI.toast(t("selectProduct"), "error");
-      return;
-    }
+    if (!p) { UI.toast(t("selectProduct"), "error"); return; }
+    if (ExpiryProducts.isExpired(p.expiryDate)) { UI.toast("⛔ لا يمكن إضافة «" + p.name + "» إلى السلة: المنتج منتهي الصلاحية (" + p.expiryDate + ").", "error"); return; }
     qty = Number(qty) || 1;
     if (qty <= 0) return;
     const existing = this.cart.find((c) => c.productId === p.id);
@@ -132,7 +130,6 @@ const Sales = {
         name: p.name,
         quantity: qty,
         sellPrice: price,
-        buyPrice: p.buyPrice || 0,
       });
     }
     this.renderCart();
@@ -186,6 +183,8 @@ const Sales = {
     }
     if (btn) btn.disabled = true;
     try {
+      const expiredItem = this.cart.find(item => { const p = (Products.list || []).find(product => product.id === item.productId); return p && ExpiryProducts.isExpired(p.expiryDate); });
+      if (expiredItem) throw new Error("⛔ لا يمكن إتمام البيع: «" + expiredItem.name + "» منتهي الصلاحية.");
       // المعرف نفسه عند إعادة محاولة السلة نفسها
       const signature = JSON.stringify(this.cart.map((c) => [c.productId, c.quantity, c.sellPrice]));
       if (this.pending?.signature !== signature) this.pending = { signature, id: Database.col("sales").doc().id };

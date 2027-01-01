@@ -16,6 +16,9 @@ service cloud.firestore {
     function can(ownerUid, branchId, permission) {
       return isOwner(ownerUid) || (isWorker(ownerUid, branchId) && member().permissions[permission] == true);
     }
+    function productNotExpired() {
+      return !('expiryAt' in resource.data) || resource.data.expiryAt == null || request.time < resource.data.expiryAt;
+    }
 
     // Membership documents: only the shop owner may create/manage memberships.
     // The worker can read only their own membership document.
@@ -27,10 +30,19 @@ service cloud.firestore {
         && request.resource.data.active == true
         && request.resource.data.branchId is string
         && exists(/databases/$(database)/documents/users/$(request.auth.uid)/branches/$(request.resource.data.branchId));
-      allow update: if signedIn() && resource.data.ownerUid == request.auth.uid
-        || signedIn() && request.auth.uid == workerUid
-          && resource.data.active == true && resource.data.role == 'worker'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastActiveAt']);
+      allow update: if (
+        isOwner(resource.data.ownerUid)
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.role == 'worker'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['name', 'branchId', 'permissions', 'active', 'updatedAt'])
+        && request.resource.data.branchId is string
+        && exists(/databases/$(database)/documents/users/$(resource.data.ownerUid)/branches/$(request.resource.data.branchId))
+      ) || (
+        signedIn() && request.auth.uid == workerUid
+        && resource.data.active == true && resource.data.role == 'worker'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastActiveAt'])
+      );
       allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
     }
 
@@ -42,19 +54,41 @@ service cloud.firestore {
         allow create, update, delete: if isOwner(ownerUid);
 
         match /products/{docId} {
-          allow read: if (can(ownerUid, branchId, 'viewProducts') || can(ownerUid, branchId, 'createProducts') || can(ownerUid, branchId, 'editProducts') || can(ownerUid, branchId, 'createSales') || can(ownerUid, branchId, 'managePurchases') || can(ownerUid, branchId, 'viewReports')) && (isOwner(ownerUid) || !('buyPrice' in resource.data));
+          allow read: if (
+            can(ownerUid, branchId, 'viewProducts') || can(ownerUid, branchId, 'createProducts')
+            || can(ownerUid, branchId, 'editProducts') || can(ownerUid, branchId, 'deleteProducts')
+            || can(ownerUid, branchId, 'adjustStock') || can(ownerUid, branchId, 'manageProducts')
+            || can(ownerUid, branchId, 'createSales') || can(ownerUid, branchId, 'managePurchases')
+            || can(ownerUid, branchId, 'viewReports')
+          ) && (isOwner(ownerUid) || !('buyPrice' in resource.data));
           // Product creation/deletion and edits are split by permission. Financial
           // fields are still stored in the same product document; see README warning.
           allow create: if (can(ownerUid, branchId, 'createProducts') || can(ownerUid, branchId, 'manageProducts'))
-            && !('buyPrice' in request.resource.data);
+            && request.resource.data.keys().hasOnly([
+              'name', 'sku', 'barcode', 'category', 'quantity', 'sellPrice',
+              'description', 'image', 'minStock', 'expiryDate', 'expiryAt',
+              'createdAt', 'updatedAt'
+            ])
+            && request.resource.data.name is string
+            && request.resource.data.quantity is number
+            && request.resource.data.quantity >= 0
+            && request.resource.data.sellPrice is number
+            && request.resource.data.sellPrice >= 0;
           allow delete: if can(ownerUid, branchId, 'deleteProducts') || can(ownerUid, branchId, 'manageProducts');
           // Owners may remove legacy financial fields during the migration; workers may never read or modify them.
-          allow update: if isOwner(ownerUid) || (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyPrice']) && (
+          allow update: if (isOwner(ownerUid) && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['quantity']) || productNotExpired() || request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastPurchaseId']) || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['stockAdjustmentAt']) && request.resource.data.stockAdjustmentAt == request.time))) || (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyPrice']) && (
             ((can(ownerUid, branchId, 'editProducts') || can(ownerUid, branchId, 'manageProducts'))
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sku', 'barcode', 'category', 'sellPrice', 'description', 'image', 'minStock', 'updatedAt']))
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sku', 'barcode', 'category', 'sellPrice', 'description', 'image', 'minStock', 'expiryDate', 'expiryAt', 'updatedAt']))
             || (can(ownerUid, branchId, 'adjustStock')
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'updatedAt']))
+              && request.resource.data.quantity is number
+              && request.resource.data.quantity >= 0
+              && request.resource.data.stockAdjustmentAt == request.time
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'stockAdjustmentAt', 'updatedAt']))
             || (can(ownerUid, branchId, 'createSales')
+              && productNotExpired()
+              && request.resource.data.quantity is number
+              && request.resource.data.quantity >= 0
+              && request.resource.data.quantity < resource.data.quantity
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'updatedAt']))
             || (can(ownerUid, branchId, 'managePurchases')
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'lastPurchaseId', 'updatedAt']))));
@@ -68,17 +102,52 @@ service cloud.firestore {
           allow read, write: if isOwner(ownerUid);
         }
         match /purchaseCosts/{docId} {
-          // Purchase invoices and their costs are strictly manager-only.
-          allow read, write: if isOwner(ownerUid);
+          // Workers may submit a purchase-cost record only with explicit permissions.
+          // Financial records remain unreadable and immutable to workers.
+          allow read, update, delete: if isOwner(ownerUid);
+          allow create: if isOwner(ownerUid) || (
+            can(ownerUid, branchId, 'managePurchases')
+            && isWorker(ownerUid, branchId)
+            && member().permissions.inputPurchaseCost == true
+            && request.resource.data.productId is string
+            && request.resource.data.quantity is number
+            && request.resource.data.buyPrice is number
+            && request.resource.data.buyPrice >= 0
+            && request.resource.data.qtyBefore is number
+            && request.resource.data.qtyBefore == get(/databases/$(database)/documents/users/$(ownerUid)/branches/$(branchId)/products/$(request.resource.data.productId)).data.quantity
+            && request.resource.data.at is number
+            && request.resource.data.pending == true
+          );
         }
         match /sales/{docId} {
           allow read: if (can(ownerUid, branchId, 'viewSales') || can(ownerUid, branchId, 'createSales') || can(ownerUid, branchId, 'manageSales') || can(ownerUid, branchId, 'viewInvoices') || can(ownerUid, branchId, 'viewReports')) && (isOwner(ownerUid) || resource == null || !resource.data.keys().hasAny(['cost', 'profit']));
-          allow create: if can(ownerUid, branchId, 'createSales') && !request.resource.data.keys().hasAny(['cost', 'profit']);
+          allow create: if can(ownerUid, branchId, 'createSales')
+            && (isOwner(ownerUid) || (
+              request.resource.data.keys().hasOnly([
+                'items', 'invoiceNo', 'total', 'note', 'workerUid', 'workerName',
+                'branchId', 'createdByRole', 'createdAt', 'date'
+              ])
+              && request.resource.data.workerUid == request.auth.uid
+              && request.resource.data.branchId == branchId
+              && request.resource.data.createdByRole == 'worker'
+              && request.resource.data.total is number
+              && request.resource.data.total >= 0
+              && request.resource.data.items is list
+            ));
           allow update, delete: if can(ownerUid, branchId, 'manageSales');
         }
         match /purchases/{docId} {
           allow read: if (can(ownerUid, branchId, 'viewPurchases') || can(ownerUid, branchId, 'managePurchases') || can(ownerUid, branchId, 'viewReports')) && (isOwner(ownerUid) || !resource.data.keys().hasAny(['buyPrice', 'total', 'previousBuyPrice']));
-          allow create: if can(ownerUid, branchId, 'managePurchases') && !request.resource.data.keys().hasAny(['buyPrice', 'total']);
+          allow create: if can(ownerUid, branchId, 'managePurchases')
+            && (isOwner(ownerUid) || (
+              request.resource.data.keys().hasOnly([
+                'productId', 'productName', 'quantity', 'previousPurchaseId',
+                'note', 'createdAt', 'date'
+              ])
+              && request.resource.data.quantity is number
+              && request.resource.data.quantity > 0
+              && request.resource.data.productId is string
+            ));
           allow update, delete: if isOwner(ownerUid);
         }
         match /expenses/{docId} {
@@ -95,30 +164,67 @@ service cloud.firestore {
         }
         match /customerDebts/{debtId} {
           allow read: if isOwner(ownerUid) || isWorker(ownerUid, branchId);
-          allow create: if isWorker(ownerUid, branchId)
+          allow create: if isOwner(ownerUid) || (
+            isWorker(ownerUid, branchId)
+            && request.resource.data.keys().hasOnly([
+              'customerName', 'customerPhone', 'originalAmount', 'paidAmount',
+              'remainingAmount', 'note', 'status', 'branchId', 'branchName',
+              'workerUid', 'workerName', 'createdAt', 'date'
+            ])
             && request.resource.data.workerUid == request.auth.uid
             && request.resource.data.branchId == branchId
-            && request.resource.data.remainingAmount is number
-            && request.resource.data.remainingAmount > 0;
-          allow update: if isWorker(ownerUid, branchId)
+            && request.resource.data.originalAmount is number
+            && request.resource.data.originalAmount > 0
+            && request.resource.data.paidAmount == 0
+            && request.resource.data.remainingAmount == request.resource.data.originalAmount
+            && request.resource.data.status == 'open'
+          );
+          allow update: if isOwner(ownerUid) || (
+            isWorker(ownerUid, branchId)
             && resource.data.workerUid == request.auth.uid
             && request.resource.data.workerUid == resource.data.workerUid
             && request.resource.data.branchId == branchId
             && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['paidAmount', 'remainingAmount', 'status', 'updatedAt'])
-            && request.resource.data.paidAmount >= resource.data.paidAmount
+            && request.resource.data.paidAmount is number
+            && request.resource.data.paidAmount > resource.data.paidAmount
+            && request.resource.data.paidAmount - resource.data.paidAmount
+              == resource.data.remainingAmount - request.resource.data.remainingAmount
+            && request.resource.data.remainingAmount is number
             && request.resource.data.remainingAmount >= 0
-            && request.resource.data.remainingAmount < resource.data.remainingAmount;
+            && request.resource.data.remainingAmount < resource.data.remainingAmount
+            && request.resource.data.paidAmount + request.resource.data.remainingAmount
+              == resource.data.originalAmount
+            && request.resource.data.status == (request.resource.data.remainingAmount == 0 ? 'paid' : 'partial')
+          );
           allow delete: if isOwner(ownerUid);
         }
         match /debtPayments/{paymentId} {
           allow read: if isOwner(ownerUid) || isWorker(ownerUid, branchId);
-          allow create: if isWorker(ownerUid, branchId)
+          allow create: if isOwner(ownerUid) || (
+            isWorker(ownerUid, branchId)
+            && request.resource.data.keys().hasOnly([
+              'debtId', 'customerName', 'customerPhone', 'amount', 'remainingAfter',
+              'branchId', 'workerUid', 'workerName', 'date', 'createdAt', 'status'
+            ])
             && request.resource.data.workerUid == request.auth.uid
             && request.resource.data.branchId == branchId
+            && request.resource.data.remainingAfter is number
+            && request.resource.data.remainingAfter >= 0
             && request.resource.data.debtId is string
             && request.resource.data.amount is number
-            && request.resource.data.amount > 0;
+            && request.resource.data.amount > 0
+            && exists(/databases/$(database)/documents/users/$(ownerUid)/branches/$(branchId)/customerDebts/$(request.resource.data.debtId))
+            && get(/databases/$(database)/documents/users/$(ownerUid)/branches/$(branchId)/customerDebts/$(request.resource.data.debtId)).data.workerUid == request.auth.uid
+            && request.resource.data.amount <= get(/databases/$(database)/documents/users/$(ownerUid)/branches/$(branchId)/customerDebts/$(request.resource.data.debtId)).data.remainingAmount
+            && getAfter(/databases/$(database)/documents/users/$(ownerUid)/branches/$(branchId)/customerDebts/$(request.resource.data.debtId)).data.remainingAmount == request.resource.data.remainingAfter
+            && getAfter(/databases/$(database)/documents/users/$(ownerUid)/branches/$(branchId)/customerDebts/$(request.resource.data.debtId)).data.paidAmount
+              == get(/databases/$(database)/documents/users/$(ownerUid)/branches/$(branchId)/customerDebts/$(request.resource.data.debtId)).data.paidAmount + request.resource.data.amount
+            && request.resource.data.customerName
+              == get(/databases/$(database)/documents/users/$(ownerUid)/branches/$(branchId)/customerDebts/$(request.resource.data.debtId)).data.customerName
+            && request.resource.data.customerPhone
+              == get(/databases/$(database)/documents/users/$(ownerUid)/branches/$(branchId)/customerDebts/$(request.resource.data.debtId)).data.customerPhone
+          );
           allow update, delete: if isOwner(ownerUid);
         }
         // Other branch collections (invoice/archive/stock logs) are owner-only by default.

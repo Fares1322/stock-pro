@@ -198,7 +198,7 @@ const App = {
     if (Auth.role === "worker") {
       document.querySelectorAll("button[data-page]").forEach(btn => {
         const page = btn.getAttribute("data-page");
-        const allowed = ({ products: Auth.permissions.viewProducts || Auth.permissions.createProducts || Auth.permissions.editProducts || Auth.permissions.deleteProducts || Auth.permissions.adjustStock || Auth.permissions.manageProducts, sales: Auth.permissions.viewSales || Auth.permissions.createSales || Auth.permissions.manageSales, purchases: Auth.permissions.viewPurchases || Auth.permissions.managePurchases, expenses: Auth.permissions.viewExpenses || Auth.permissions.manageExpenses, reports: Auth.permissions.viewReports || Auth.permissions.viewFinancialReports, branches: false, settings: true, "manager-sales-reports": false, dashboard: false, alerts: Auth.permissions.viewProducts || Auth.permissions.manageProducts, archive: Auth.permissions.viewInvoices || Auth.permissions.viewSales || Auth.permissions.manageSales, debts: true })[page] === true;
+        const allowed = ({ products: Auth.permissions.viewProducts || Auth.permissions.createProducts || Auth.permissions.editProducts || Auth.permissions.deleteProducts || Auth.permissions.adjustStock || Auth.permissions.manageProducts, expiry: Auth.permissions.viewProducts || Auth.permissions.createProducts || Auth.permissions.editProducts || Auth.permissions.createSales || Auth.permissions.managePurchases || Auth.permissions.viewReports, sales: Auth.permissions.viewSales || Auth.permissions.createSales || Auth.permissions.manageSales, purchases: Auth.permissions.viewPurchases || Auth.permissions.managePurchases, expenses: Auth.permissions.viewExpenses || Auth.permissions.manageExpenses, reports: Auth.permissions.viewReports || Auth.permissions.viewFinancialReports, branches: false, settings: true, "manager-sales-reports": false, dashboard: false, alerts: Auth.permissions.viewProducts || Auth.permissions.manageProducts, archive: Auth.permissions.viewInvoices || Auth.permissions.viewSales || Auth.permissions.manageSales, debts: true })[page] === true;
         btn.style.display = allowed ? "" : "none";
       });
       document.querySelectorAll(".manager-return-btn,.branch-switch-wrap").forEach(el => el.style.display = "none");
@@ -209,7 +209,7 @@ const App = {
       // reached only after opening a branch, never from the manager sidebar.
       document.querySelectorAll("button[data-page]").forEach(btn => {
         const page = btn.getAttribute("data-page");
-        btn.style.display = ["dashboard", "branches", "branch-create", "settings", "manager-sales-reports", "manager-archive", "finance"].includes(page) ? "" : "none";
+        btn.style.display = ["dashboard", "branches", "branch-create", "settings", "manager-sales-reports", "manager-archive", "finance", "expiry"].includes(page) ? "" : "none";
       });
       document.querySelectorAll(".manager-return-btn").forEach(el => el.style.display = "");
     }
@@ -251,10 +251,10 @@ const App = {
 
   async showPage(name) {
     if (Auth.role === "worker") {
-      const allowed = ({ products: Auth.permissions.viewProducts || Auth.permissions.createProducts || Auth.permissions.editProducts || Auth.permissions.deleteProducts || Auth.permissions.adjustStock || Auth.permissions.manageProducts, sales: Auth.permissions.viewSales || Auth.permissions.createSales || Auth.permissions.manageSales, purchases: Auth.permissions.viewPurchases || Auth.permissions.managePurchases, expenses: Auth.permissions.viewExpenses || Auth.permissions.manageExpenses, reports: Auth.permissions.viewReports || Auth.permissions.viewFinancialReports, branches: false, settings: true, "manager-sales-reports": false, dashboard: false, alerts: Auth.permissions.viewProducts || Auth.permissions.manageProducts, archive: Auth.permissions.viewInvoices || Auth.permissions.viewSales || Auth.permissions.manageSales, debts: true })[name];
+      const allowed = ({ products: Auth.permissions.viewProducts || Auth.permissions.createProducts || Auth.permissions.editProducts || Auth.permissions.deleteProducts || Auth.permissions.adjustStock || Auth.permissions.manageProducts, expiry: Auth.permissions.viewProducts || Auth.permissions.createProducts || Auth.permissions.editProducts || Auth.permissions.createSales || Auth.permissions.managePurchases || Auth.permissions.viewReports, sales: Auth.permissions.viewSales || Auth.permissions.createSales || Auth.permissions.manageSales, purchases: Auth.permissions.viewPurchases || Auth.permissions.managePurchases, expenses: Auth.permissions.viewExpenses || Auth.permissions.manageExpenses, reports: Auth.permissions.viewReports || Auth.permissions.viewFinancialReports, branches: false, settings: true, "manager-sales-reports": false, dashboard: false, alerts: Auth.permissions.viewProducts || Auth.permissions.manageProducts, archive: Auth.permissions.viewInvoices || Auth.permissions.viewSales || Auth.permissions.manageSales, debts: true })[name];
       if (!allowed) { UI.toast("ليس لديك صلاحية لفتح هذه الصفحة", "error"); return; }
     } else {
-      const managerPages = ["dashboard", "branches", "branch-create", "settings", "manager-sales-reports", "manager-archive", "finance"];
+      const managerPages = ["dashboard", "branches", "branch-create", "settings", "manager-sales-reports", "manager-archive", "finance", "expiry"];
       const branchPages = ["products", "alerts", "sales", "archive", "purchases", "expenses", "reports"];
       if (!managerPages.includes(name) && !branchPages.includes(name)) return;
       if (branchPages.includes(name) && !Branches.activeId) {
@@ -271,6 +271,7 @@ const App = {
     const titles = {
       dashboard: "dashboard",
       products: "products",
+      expiry: "المنتجات منتهية الصلاحية",
       alerts: "stockAlerts",
       sales: "sales",
       archive: "invoiceArchive",
@@ -289,6 +290,7 @@ const App = {
 
     if (name === "dashboard") await Dashboard.refresh();
     if (name === "products") await Products.load();
+    if (name === "expiry") await ExpiryProducts.load();
     if (name === "alerts") await StockAlerts.render(true);
     if (name === "sales") await Sales.load();
     if (name === "archive") {

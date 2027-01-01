@@ -236,6 +236,8 @@ const Database = {
       description: String(data.description || "").trim(),
       image: data.image || "",
       minStock: Number(data.minStock) >= 0 ? Number(data.minStock) : 5,
+      expiryDate: /^\d{4}-\d{2}-\d{2}$/.test(String(data.expiryDate || "")) ? String(data.expiryDate) : "",
+      expiryAt: /^\d{4}-\d{2}-\d{2}$/.test(String(data.expiryDate || "")) ? firebase.firestore.Timestamp.fromDate(new Date(String(data.expiryDate) + "T23:00:00.000Z")) : null,
       createdAt: firebase.firestore.FieldValue.serverTimestamp(),
       updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
     };
@@ -258,6 +260,8 @@ const Database = {
       description: String(data.description || "").trim(),
       image: data.image || "",
       minStock: Number(data.minStock) >= 0 ? Number(data.minStock) : 5,
+      expiryDate: /^\d{4}-\d{2}-\d{2}$/.test(String(data.expiryDate || "")) ? String(data.expiryDate) : "",
+      expiryAt: /^\d{4}-\d{2}-\d{2}$/.test(String(data.expiryDate || "")) ? firebase.firestore.Timestamp.fromDate(new Date(String(data.expiryDate) + "T23:00:00.000Z")) : null,
       updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
     };
     if (!payload.name) throw new Error(t("required"));
@@ -285,6 +289,7 @@ const Database = {
       if (q < 0) throw new Error(t("insufficientStock"));
       transaction.update(ref, {
         quantity: q,
+        stockAdjustmentAt: firebase.firestore.FieldValue.serverTimestamp(),
         updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
       });
       return q;
@@ -296,6 +301,7 @@ const Database = {
       if (q < 0) throw new Error(t("insufficientStock"));
       tx.update(ref, {
         quantity: q,
+        stockAdjustmentAt: firebase.firestore.FieldValue.serverTimestamp(),
         updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
       });
       return q;
@@ -356,6 +362,8 @@ const Database = {
         if (!snap.exists) throw new Error("Product not found: " + item.name);
 
         const product = snap.data();
+        const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Algiers", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+        if (product.expiryDate && /^\d{4}-\d{2}-\d{2}$/.test(product.expiryDate) && product.expiryDate < today) throw new Error("⛔ لا يمكن بيع المنتج «" + (product.name || item.name) + "» لأنه منتهي الصلاحية (" + product.expiryDate + ").");
         const available = Number(product.quantity) || 0;
         if (item.quantity > available) {
           throw new Error(t("insufficientStock") + ": " + (product.name || item.name) + " (" + available + ")");
@@ -426,6 +434,7 @@ const Database = {
       }
       updates.forEach((item) => tx.update(item.ref, {
         quantity: item.quantity,
+        stockAdjustmentAt: firebase.firestore.FieldValue.serverTimestamp(),
         updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
       }));
       tx.delete(saleRef);
