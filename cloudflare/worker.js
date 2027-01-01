@@ -880,7 +880,59 @@ async function handleUpdate(update, env) {
   return reply(env, input.chatId, "الأمر غير معروف. اكتب /help.");
 }
 
+
+async function scheduledExpiryAlerts(env) {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Algiers", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const users = await listDocs(env, "users", 100);
+  const memberships = await listDocs(env, "employeeMemberships", 100);
+  let scanned = 0, sent = 0;
+  for (const userDoc of users) {
+    const ownerUid = docId(userDoc);
+    const branches = await listDocs(env, "users/" + ownerUid + "/branches", 100);
+    const managerLink = await getDoc(env, "userTelegramLinks/" + ownerUid);
+    const managerChat = str(managerLink, "telegramId");
+    for (const branchDoc of branches) {
+      const branchId = docId(branchDoc), branchName = str(branchDoc, "name") || branchId;
+      const products = await listDocs(env, "users/" + ownerUid + "/branches/" + branchId + "/products", 100);
+      const workers = memberships.filter(m => str(m, "ownerUid") === ownerUid && str(m, "branchId") === branchId && bool(m, "active"));
+      const workerChats = [];
+      for (const worker of workers) {
+        const workerUid = docId(worker);
+        const link = await getDoc(env, "userTelegramLinks/" + workerUid);
+        const chat = str(link, "telegramId");
+        if (chat) workerChats.push(chat);
+      }
+      const recipients = [...new Set([managerChat, ...workerChats].filter(Boolean))];
+      if (!recipients.length) continue;
+      for (const productDoc of products) {
+        const p = decodeFields(productDoc.fields || {});
+        const expiryDate = String(p.expiryDate || "");
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(expiryDate) || expiryDate >= today || Number(p.quantity) <= 0) continue;
+        scanned++;
+        const marker = String(p.expiryAlertSentFor || "");
+        if (marker === expiryDate) continue;
+        const message = "⏳ تنبيه انتهاء صلاحية — Stock Pro\\n📦 المنتج: " + String(p.name || "منتج").slice(0, 100) +
+          "\\n🏬 الفرع: " + String(branchName).slice(0, 80) +
+          "\\n📅 تاريخ الانتهاء: " + expiryDate +
+          "\\n📦 الكمية المتبقية: " + Number(p.quantity) +
+          "\\n⛔ أوقف البيع وقم بمعالجة الكمية المتبقية.";
+        const results = await Promise.allSettled(recipients.map(chatId => reply(env, chatId, message)));
+        if (!results.some(x => x.status === "fulfilled")) continue;
+        await commit(env, [{
+          update: { name: docName("users/" + ownerUid + "/branches/" + branchId + "/products/" + docId(productDoc)), fields: { expiryAlertSentFor: { stringValue: expiryDate } } },
+          updateMask: { fieldPaths: ["expiryAlertSentFor"] }
+        }]);
+        sent++;
+      }
+    }
+  }
+  console.log("Expiry alerts:", { today, scanned, sent });
+}
+
 export default {
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(scheduledExpiryAlerts(env).catch(e => console.error("Scheduled expiry alerts failed:", e.message)));
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     const origin = request.headers.get("origin") || "";
