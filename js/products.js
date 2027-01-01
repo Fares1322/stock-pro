@@ -110,7 +110,7 @@ const Products = {
     const branchWrap = document.getElementById("product-target-branch-wrap");
     const buyInput = form.elements.buyPrice;
     const buyGroup = buyInput?.closest(".form-group");
-    const canSetCost = Auth.role !== "worker" || (id ? Auth.permissions.editPurchasePrice === true : Auth.permissions.setPurchasePrice === true);
+    const canSetCost = Auth.role === "manager";
     if (buyGroup) buyGroup.style.display = canSetCost ? "" : "none";
     if (buyInput) { buyInput.disabled = !canSetCost; buyInput.required = canSetCost; }
     const quantityInput = form.elements.quantity;
@@ -186,7 +186,7 @@ const Products = {
       barcode: form.barcode.value,
       category: form.category.value,
       quantity: form.quantity.value,
-      buyPrice: (Auth.role !== "worker" || (this.editingId ? Auth.permissions.editPurchasePrice : Auth.permissions.setPurchasePrice)) ? form.buyPrice.value : undefined,
+      buyPrice: Auth.role === "manager" ? form.buyPrice.value : undefined,
       sellPrice: form.sellPrice.value,
       description: form.description.value,
       minStock: form.minStock.value,
