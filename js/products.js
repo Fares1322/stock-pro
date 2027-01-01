@@ -136,6 +136,7 @@ const Products = {
         form.sellPrice.value = p.sellPrice ?? 0;
         form.description.value = p.description || "";
         form.minStock.value = p.minStock ?? 5;
+        if (form.expiryDate) form.expiryDate.value = /^\d{4}-\d{2}-\d{2}$/.test(p.expiryDate || "") ? p.expiryDate : "";
         this.imageData = p.image || "";
         if (p.image) {
           document.getElementById("product-image-preview").innerHTML = `<img src="${p.image}" alt="">`;
@@ -189,6 +190,7 @@ const Products = {
       sellPrice: form.sellPrice.value,
       description: form.description.value,
       minStock: form.minStock.value,
+      expiryDate: form.expiryDate?.value || "",
       image: this.imageData,
     };
     try {
