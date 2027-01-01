@@ -16,6 +16,9 @@ service cloud.firestore {
     function can(ownerUid, branchId, permission) {
       return isOwner(ownerUid) || (isWorker(ownerUid, branchId) && member().permissions[permission] == true);
     }
+    function productNotExpired() {
+      return !('expiryAt' in resource.data) || resource.data.expiryAt == null || request.time < resource.data.expiryAt;
+    }
 
     // Membership documents: only the shop owner may create/manage memberships.
     // The worker can read only their own membership document.
@@ -49,10 +52,11 @@ service cloud.firestore {
             && !('buyPrice' in request.resource.data);
           allow delete: if can(ownerUid, branchId, 'deleteProducts') || can(ownerUid, branchId, 'manageProducts');
           // Owners may remove legacy financial fields during the migration; workers may never read or modify them.
-          allow update: if isOwner(ownerUid) || (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyPrice']) && (
+          allow update: if (isOwner(ownerUid) && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['quantity']) || productNotExpired())) || (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyPrice']) && (
             ((can(ownerUid, branchId, 'editProducts') || can(ownerUid, branchId, 'manageProducts'))
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sku', 'barcode', 'category', 'sellPrice', 'description', 'image', 'minStock', 'expiryDate', 'updatedAt']))
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sku', 'barcode', 'category', 'sellPrice', 'description', 'image', 'minStock', 'expiryDate', 'expiryAt', 'updatedAt']))
             || (can(ownerUid, branchId, 'adjustStock')
+              && productNotExpired()
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'updatedAt']))
             || (can(ownerUid, branchId, 'createSales')
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'updatedAt']))
