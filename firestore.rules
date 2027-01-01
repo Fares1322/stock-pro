@@ -52,11 +52,12 @@ service cloud.firestore {
             && !('buyPrice' in request.resource.data);
           allow delete: if can(ownerUid, branchId, 'deleteProducts') || can(ownerUid, branchId, 'manageProducts');
           // Owners may remove legacy financial fields during the migration; workers may never read or modify them.
-          allow update: if (isOwner(ownerUid) && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['quantity']) || productNotExpired())) || (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyPrice']) && (
+          allow update: if (isOwner(ownerUid) && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['quantity']) || productNotExpired() || request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastPurchaseId']) || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['stockAdjustmentAt']) && request.resource.data.stockAdjustmentAt == request.time))) || (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyPrice']) && (
             ((can(ownerUid, branchId, 'editProducts') || can(ownerUid, branchId, 'manageProducts'))
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sku', 'barcode', 'category', 'sellPrice', 'description', 'image', 'minStock', 'expiryDate', 'expiryAt', 'updatedAt']))
             || (can(ownerUid, branchId, 'adjustStock')
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'updatedAt']))
+              && request.resource.data.stockAdjustmentAt == request.time
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'stockAdjustmentAt', 'updatedAt']))
             || (can(ownerUid, branchId, 'createSales')
               && productNotExpired()
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'updatedAt']))
