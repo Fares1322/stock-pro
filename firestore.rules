@@ -51,7 +51,7 @@ service cloud.firestore {
           // Owners may remove legacy financial fields during the migration; workers may never read or modify them.
           allow update: if isOwner(ownerUid) || (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyPrice']) && (
             ((can(ownerUid, branchId, 'editProducts') || can(ownerUid, branchId, 'manageProducts'))
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sku', 'barcode', 'category', 'sellPrice', 'description', 'image', 'minStock', 'updatedAt']))
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sku', 'barcode', 'category', 'sellPrice', 'description', 'image', 'minStock', 'expiryDate', 'updatedAt']))
             || (can(ownerUid, branchId, 'adjustStock')
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'updatedAt']))
             || (can(ownerUid, branchId, 'createSales')
