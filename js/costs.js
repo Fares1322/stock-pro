@@ -81,7 +81,7 @@ const Costs = {
   wrap("getManagerSalesReports", (l) => Costs.byBranch(l, "sales"));
   wrap("getManagerProductsReports", (l) => Costs.byBranch(l, "products"));
   const save = async (r, data, b) => {
-    if (Number(data.buyPrice) > 0) { await Costs.set(b, r.id, Number(data.buyPrice)); D.invalidateCache("stats|"); D.invalidateCache("products|"); }
+    if (data.buyPrice !== undefined && data.buyPrice !== "" && Number.isFinite(Number(data.buyPrice)) && Number(data.buyPrice) >= 0) { await Costs.set(b, r.id, Number(data.buyPrice)); D.invalidateCache("stats|"); D.invalidateCache("products|"); }
     return r;
   };
   wrap("addProduct", (r, a) => save(r, a[0], a[1] || Costs.branch()));
