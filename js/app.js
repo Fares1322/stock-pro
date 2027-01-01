@@ -255,7 +255,7 @@ const App = {
       if (!allowed) { UI.toast("ليس لديك صلاحية لفتح هذه الصفحة", "error"); return; }
     } else {
       const managerPages = ["dashboard", "branches", "branch-create", "settings", "manager-sales-reports", "manager-archive", "finance", "expiry"];
-      const branchPages = ["products", "alerts", "sales", "archive", "purchases", "expenses", "reports", "expiry"];
+      const branchPages = ["products", "alerts", "sales", "archive", "purchases", "expenses", "reports"];
       if (!managerPages.includes(name) && !branchPages.includes(name)) return;
       if (branchPages.includes(name) && !Branches.activeId) {
         UI.toast("اختر فرعاً أولاً من لوحة إدارة الفروع", "error");
