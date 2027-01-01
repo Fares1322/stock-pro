@@ -166,6 +166,11 @@ service cloud.firestore {
           allow read: if isOwner(ownerUid) || isWorker(ownerUid, branchId);
           allow create: if isOwner(ownerUid) || (
             isWorker(ownerUid, branchId)
+            && request.resource.data.keys().hasOnly([
+              'customerName', 'customerPhone', 'originalAmount', 'paidAmount',
+              'remainingAmount', 'note', 'status', 'branchId', 'branchName',
+              'workerUid', 'workerName', 'createdAt', 'date'
+            ])
             && request.resource.data.workerUid == request.auth.uid
             && request.resource.data.branchId == branchId
             && request.resource.data.originalAmount is number
@@ -198,8 +203,14 @@ service cloud.firestore {
           allow read: if isOwner(ownerUid) || isWorker(ownerUid, branchId);
           allow create: if isOwner(ownerUid) || (
             isWorker(ownerUid, branchId)
+            && request.resource.data.keys().hasOnly([
+              'debtId', 'customerName', 'customerPhone', 'amount', 'remainingAfter',
+              'branchId', 'workerUid', 'workerName', 'date', 'createdAt', 'status'
+            ])
             && request.resource.data.workerUid == request.auth.uid
             && request.resource.data.branchId == branchId
+            && request.resource.data.remainingAfter is number
+            && request.resource.data.remainingAfter >= 0
             && request.resource.data.debtId is string
             && request.resource.data.amount is number
             && request.resource.data.amount > 0
