@@ -56,9 +56,9 @@ service cloud.firestore {
             ((can(ownerUid, branchId, 'editProducts') || can(ownerUid, branchId, 'manageProducts'))
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sku', 'barcode', 'category', 'sellPrice', 'description', 'image', 'minStock', 'expiryDate', 'expiryAt', 'updatedAt']))
             || (can(ownerUid, branchId, 'adjustStock')
-              && productNotExpired()
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'updatedAt']))
             || (can(ownerUid, branchId, 'createSales')
+              && productNotExpired()
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'updatedAt']))
             || (can(ownerUid, branchId, 'managePurchases')
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'lastPurchaseId', 'updatedAt']))));
